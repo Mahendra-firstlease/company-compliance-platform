@@ -32,16 +32,16 @@ export function PaginationControls({
   if (totalPages <= 1) return null;
 
   return (
-    <div className={cn("flex items-center gap-1.5", className)}>
+    <div className={cn("flex items-center gap-2 w-full sm:w-auto", className)}>
       <Button
         variant="outline"
         size="sm"
-        className="flex cursor-pointer items-center gap-1 px-2.5 py-1 text-xs font-bold disabled:cursor-not-allowed disabled:opacity-40"
+        className="flex flex-1 sm:flex-initial justify-center cursor-pointer items-center gap-1 px-3 py-1.5 min-h-[44px] sm:min-h-8 text-xs font-bold disabled:cursor-not-allowed disabled:opacity-40 touch-manipulation"
         disabled={currentPage <= 1}
         onClick={() => onPageChange(pageIndex - 1)}
         aria-label="Previous page"
       >
-        <ChevronLeft size={13} /> Prev
+        <ChevronLeft size={14} /> Prev
       </Button>
 
       <div className="hidden items-center gap-1 md:flex">
@@ -75,12 +75,12 @@ export function PaginationControls({
       <Button
         variant="outline"
         size="sm"
-        className="flex cursor-pointer items-center gap-1 px-2.5 py-1 text-xs font-bold disabled:cursor-not-allowed disabled:opacity-40"
+        className="flex flex-1 sm:flex-initial justify-center cursor-pointer items-center gap-1 px-3 py-1.5 min-h-[44px] sm:min-h-8 text-xs font-bold disabled:cursor-not-allowed disabled:opacity-40 touch-manipulation"
         disabled={currentPage >= totalPages}
         onClick={() => onPageChange(pageIndex + 1)}
         aria-label="Next page"
       >
-        Next <ChevronRight size={13} />
+        Next <ChevronRight size={14} />
       </Button>
     </div>
   );
@@ -107,11 +107,12 @@ export default function TablePaginationToolbar({
   className,
 }: TablePaginationToolbarProps) {
   return (
-    <div className={cn("flex flex-wrap items-center gap-3", className)}>
+    <div className={cn("flex items-center justify-end gap-3 w-full sm:w-auto", className)}>
       <PageSizeSelector
         pageSize={pageSize}
         onPageSizeChange={onPageSizeChange}
         pageSizeOptions={pageSizeOptions}
+        className="hidden sm:flex"
       />
       <PaginationControls
         pageIndex={pageIndex}

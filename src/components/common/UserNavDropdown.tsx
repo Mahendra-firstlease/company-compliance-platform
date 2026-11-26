@@ -3,10 +3,13 @@
 import Link from "next/link";
 import { Menu, MenuButton, MenuItem, MenuItems } from "@headlessui/react";
 import {
+  Briefcase,
   Building,
+  ClipboardList,
+  FolderOpen,
   LayoutDashboard,
   LogOut,
-  ShieldCheck,
+  Tag,
   User,
 } from "lucide-react";
 import { useSession, signOut } from "next-auth/react";
@@ -22,13 +25,14 @@ export default function UserNavDropdown() {
         title: "Signing out...",
         description: "Clearing session data.",
       });
-      await signOut({ callbackUrl: "/" });
-      notify.success({
-        title: "Signed Out",
-        description: "You have been successfully logged out.",
-      });
+      await signOut({ redirect: false });
+      window.location.href = "/";
     } catch (err) {
       console.error("Logout error:", err);
+      notify.error({
+        title: "Sign Out Failed",
+        description: "Unable to complete sign out. Please check your connection.",
+      });
     }
   };
 
@@ -84,17 +88,53 @@ export default function UserNavDropdown() {
         </div>
 
         {isAdmin ? (
-          <MenuItem>
-            <Link
-              href={ROUTES.ADMIN.DASHBOARD}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="flex items-center gap-2 rounded-lg px-3 py-2 text-xs font-bold text-primary bg-primary-light hover:bg-primary/10 transition-colors"
-            >
-              <ShieldCheck className="size-4 text-primary" />
-              Backoffice Admin Console
-            </Link>
-          </MenuItem>
+          <>
+            <MenuItem>
+              <Link
+                href={ROUTES.ADMIN.DASHBOARD}
+                className="flex items-center gap-2 rounded-lg px-3 py-2 text-xs font-bold text-primary bg-primary-light hover:bg-primary/10 transition-colors"
+              >
+                <LayoutDashboard className="size-4 text-primary" />
+                Admin Dashboard
+              </Link>
+            </MenuItem>
+            <MenuItem>
+              <Link
+                href="/admin/applications"
+                className="flex items-center gap-2 rounded-lg px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 transition-colors"
+              >
+                <ClipboardList className="size-4 text-slate-400" />
+                Applications
+              </Link>
+            </MenuItem>
+            <MenuItem>
+              <Link
+                href={ROUTES.ADMIN.DOCUMENTS}
+                className="flex items-center gap-2 rounded-lg px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 transition-colors"
+              >
+                <FolderOpen className="size-4 text-slate-400" />
+                Documents
+              </Link>
+            </MenuItem>
+            <MenuItem>
+              <Link
+                href="/admin/pricing"
+                className="flex items-center gap-2 rounded-lg px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 transition-colors"
+              >
+                <Tag className="size-4 text-slate-400" />
+                Promo Coupons
+              </Link>
+            </MenuItem>
+            <MenuItem>
+              <Link
+                href={ROUTES.ADMIN.SERVICES}
+                className="flex items-center gap-2 rounded-lg px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 transition-colors"
+              >
+                <Briefcase className="size-4 text-slate-400" />
+                Services
+              </Link>
+            </MenuItem>
+          </>
         ) : (
           <>
             <MenuItem>
@@ -120,8 +160,6 @@ export default function UserNavDropdown() {
             <MenuItem>
               <Link
                 href={ROUTES.DASHBOARD.HOME}
-                target="_blank"
-                rel="noopener noreferrer"
                 className="flex items-center gap-2 rounded-lg px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 transition-colors"
               >
                 <LayoutDashboard className="size-4 text-slate-400" />

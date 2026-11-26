@@ -198,6 +198,16 @@ export function canAdvanceWorkflowStatus(context: WorkflowGateContext): boolean 
   return getWorkflowBlockers(context).length === 0;
 }
 
+/**
+ * Checks whether document verification and form review are locked (read-only).
+ * Once filed with the government ('SUBMITTED') or fully completed & issued ('APPROVED'),
+ * the statutory audit verification trail is sealed and cannot be modified.
+ */
+export function isVerificationLocked(status?: string | null): boolean {
+  if (!status) return false;
+  return status === "APPROVED" || status === "SUBMITTED";
+}
+
 function getStatusForRank(rank: number): string {
   switch (rank) {
     case 1:

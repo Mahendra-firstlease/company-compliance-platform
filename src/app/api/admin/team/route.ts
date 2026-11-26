@@ -3,7 +3,6 @@ import { prisma } from "@/lib/prisma";
 import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
 import { handleApiError } from "@/lib/api-response";
-import crypto from "crypto";
 
 // Initial default seed members if table is empty
 const INITIAL_SEED_MEMBERS = [
@@ -42,38 +41,6 @@ const INITIAL_SEED_MEMBERS = [
   },
 ];
 
-// Helper to fetch members with fallback raw query for Windows DLL lock safety
-async function fetchMembersFromDb() {
-  if ((prisma as any).teamMember) {
-    return await (prisma as any).teamMember.findMany({
-      orderBy: { createdAt: "desc" },
-    });
-  }
-  const rows: any = await prisma.$queryRaw`
-    SELECT id, name, role, email, phone, specialization, activeCases, completedCases, slaRate, status, avatarUrl, createdAt, updatedAt
-    FROM TeamMember
-    ORDER BY createdAt DESC
-  `;
-  return rows;
-}
-
-// Helper to create member with fallback raw query
-async function insertMemberToDb(data: any) {
-  if ((prisma as any).teamMember) {
-    return await (prisma as any).teamMember.create({ data });
-  }
-
-  const id = crypto.randomUUID();
-  const now = new Date();
-
-  await prisma.$executeRaw`
-    INSERT INTO TeamMember (id, name, role, email, phone, specialization, activeCases, completedCases, slaRate, status, createdAt, updatedAt)
-    VALUES (${id}, ${data.name}, ${data.role}, ${data.email}, ${data.phone}, ${data.specialization}, ${data.activeCases || 0}, ${data.completedCases || 0}, ${data.slaRate || "100%"}, ${data.status || "AVAILABLE"}, ${now}, ${now})
-  `;
-
-  return { id, ...data, createdAt: now, updatedAt: now };
-}
-
 export async function GET() {
   try {
     const session = await getServerSession(authOptions);
@@ -86,14 +53,18 @@ export async function GET() {
       return NextResponse.json({ error: "Forbidden: Admin access required." }, { status: 403 });
     }
 
-    let members = await fetchMembersFromDb().catch(() => []);
+    let members = await prisma.teamMember.findMany({
+      orderBy: { createdAt: "desc" },
+    }).catch(() => []);
 
     if (!members || members.length === 0) {
       // Auto-seed default team members into MySQL
       for (const m of INITIAL_SEED_MEMBERS) {
-        await insertMemberToDb(m).catch(() => {});
+        await prisma.teamMember.create({ data: m }).catch(() => {});
       }
-      members = await fetchMembersFromDb().catch(() => INITIAL_SEED_MEMBERS);
+      members = await prisma.teamMember.findMany({
+        orderBy: { createdAt: "desc" },
+      }).catch(() => []);
     }
 
     return NextResponse.json(members, { status: 200 });
@@ -129,15 +100,9 @@ export async function POST(request: Request) {
     const cleanEmail = email.trim().toLowerCase();
 
     // Check if email already exists
-    let existing = null;
-    if ((prisma as any).teamMember) {
-      existing = await (prisma as any).teamMember.findUnique({
-        where: { email: cleanEmail },
-      });
-    } else {
-      const rows: any = await prisma.$queryRaw`SELECT id FROM TeamMember WHERE email = ${cleanEmail} LIMIT 1`;
-      if (rows && rows.length > 0) existing = rows[0];
-    }
+    const existing = await prisma.teamMember.findUnique({
+      where: { email: cleanEmail },
+    });
 
     if (existing) {
       return NextResponse.json(
@@ -146,16 +111,18 @@ export async function POST(request: Request) {
       );
     }
 
-    const newMember = await insertMemberToDb({
-      name: name.trim(),
-      role: role || "Chartered Accountant (CA)",
-      email: cleanEmail,
-      phone: phone || "+91 98765 99999",
-      specialization: specialization || "MCA & GST Compliance",
-      activeCases: 0,
-      completedCases: 0,
-      slaRate: "100%",
-      status: status || "AVAILABLE",
+    const newMember = await prisma.teamMember.create({
+      data: {
+        name: name.trim(),
+        role: role || "Chartered Accountant (CA)",
+        email: cleanEmail,
+        phone: phone || "+91 98765 99999",
+        specialization: specialization || "MCA & GST Compliance",
+        activeCases: 0,
+        completedCases: 0,
+        slaRate: "100%",
+        status: status || "AVAILABLE",
+      },
     });
 
     return NextResponse.json(

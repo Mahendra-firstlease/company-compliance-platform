@@ -230,7 +230,7 @@ export default function AdminUserDetailPage() {
           </div>
         </div>
 
-        {/* Role Change Selector */}
+        {/* Role Change Selector (hidden)
         <div className="flex items-center gap-2 min-w-44">
           <span className="text-xs font-semibold text-slate-500 shrink-0">Role:</span>
           <Select
@@ -243,6 +243,7 @@ export default function AdminUserDetailPage() {
             ]}
           />
         </div>
+        */}
       </div>
 
       {/* Grid Row 1: Basic Profile Info & Registered Business Details */}

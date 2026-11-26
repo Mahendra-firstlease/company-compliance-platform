@@ -25,7 +25,7 @@ export default function MultiFileUpload({
   value = [],
   onChange,
   allowedTypes = ["pdf", "png", "jpg", "jpeg"],
-  maxSizeMb = 5,
+  maxSizeMb = 10,
   maxFiles = 10,
   label,
   error,

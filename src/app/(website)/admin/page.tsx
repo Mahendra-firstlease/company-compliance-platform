@@ -376,7 +376,9 @@ export default function AdminDashboardPage() {
               <ClipboardList size={15} />
             </span>
           </div>
-          <p className="text-2xl font-extrabold text-slate-900">{cases.length}</p>
+          <p className="text-2xl font-extrabold text-slate-900">
+            {cases.filter((c) => c.status !== "PAYMENT_PENDING").length}
+          </p>
         </div>
 
         <div className="bg-white border border-slate-200 rounded-xl p-4 space-y-2 shadow-2xs">
@@ -562,7 +564,7 @@ export default function AdminDashboardPage() {
                   variant="outline"
                   size="sm"
                   fullWidth
-                  className="h-9 whitespace-nowrap px-2 text-xs font-bold cursor-pointer flex items-center gap-1 border border-primary text-primary bg-white hover:bg-primary-light"
+                  className="min-h-[44px] whitespace-nowrap px-2 text-xs font-bold cursor-pointer flex items-center justify-center gap-1 border border-primary text-primary bg-white hover:bg-primary-light"
                 >
                   <span>View Case Details</span><ArrowRight size={13} className="shrink-0" />
                 </Button>

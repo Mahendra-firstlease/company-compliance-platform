@@ -5,7 +5,7 @@ import Section from "@/components/common/Section";
 import Container from "@/components/common/Container";
 import Button from "@/components/common/Button";
 import Image from "next/image";
-import { toast } from "sonner";
+import { notify } from "@/lib/notify";
 import { Star } from "lucide-react";
 
 type Props = {
@@ -19,7 +19,6 @@ function HeroSection({}: Props) {
   async function handleSubscribe(e: React.FormEvent) {
     e.preventDefault();
     if (!email) return;
-
     setLoading(true);
     try {
       const res = await fetch("/api/newsletter", {
@@ -32,13 +31,22 @@ function HeroSection({}: Props) {
 
       if (!res.ok) {
         const errorMsg = typeof data?.error === "string" ? data.error : "Unable to subscribe. Please try again later.";
-        toast.error(errorMsg);
+        notify.error({
+          title: "Subscription Failed",
+          description: errorMsg,
+        });
       } else {
-        toast.success(data.message ?? "Successfully subscribed!");
+        notify.success({
+          title: "Successfully Subscribed!",
+          description: data.message ?? "You're now subscribed to statutory compliance updates and deadline alerts.",
+        });
         setEmail("");
       }
     } catch {
-      toast.error("Network error. Please try again.");
+      notify.error({
+        title: "Network Error",
+        description: "Unable to connect. Please check your internet connection and try again.",
+      });
     } finally {
       setLoading(false);
     }

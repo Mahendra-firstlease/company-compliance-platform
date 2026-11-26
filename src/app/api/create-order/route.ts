@@ -6,6 +6,7 @@ import { authOptions } from "@/lib/auth";
 import { checkRateLimit, RATE_LIMIT_CONFIGS } from "@/lib/rate-limit";
 import { createOrderSchema } from "@/schemas/api-schemas";
 import { handleApiError, handleValidationError } from "@/lib/api-response";
+import { evaluateCoupon } from "@/lib/coupons";
 
 export async function POST(req: Request) {
   try {
@@ -55,19 +56,53 @@ export async function POST(req: Request) {
       return handleValidationError(validation.error);
     }
 
-    const { amount, currency, notes } = validation.data;
+    const { amount, currency, couponCode, serviceSlugs, notes } = validation.data;
     let verifiedAmountInPaise = amount < 100 && amount > 0 ? Math.round(amount * 100) : Math.round(amount);
 
     // 4. Server-Side Price Verification (SEC-2 Fix)
-    // If serviceSlug is passed in notes, verify fee directly against database record to prevent price tampering
+    // Verify service fees directly against database records to prevent price tampering
     const targetSlug = (notes as any)?.serviceSlug || (notes as any)?.slug;
-    if (targetSlug) {
+    if (serviceSlugs && serviceSlugs.length > 0) {
+      const dbServices = await prisma.service.findMany({
+        where: { slug: { in: serviceSlugs } },
+        select: { slug: true, price: true },
+      });
+      const priceBySlug = new Map(dbServices.map((s) => [s.slug, s.price]));
+      const dbTotal = serviceSlugs.reduce((sum, slug) => sum + (priceBySlug.get(slug) ?? 0), 0);
+      if (dbTotal > 0) {
+        verifiedAmountInPaise = Math.round(dbTotal * 100);
+      }
+    } else if (targetSlug) {
       const dbService = await prisma.service.findFirst({
         where: { slug: targetSlug },
       });
       if (dbService && dbService.price > 0) {
         verifiedAmountInPaise = Math.round(dbService.price * 100);
       }
+    }
+
+    // 5. Server-Side Coupon Evaluation & Discount Application
+    let appliedCouponCode: string | null = null;
+    let discountAmountInInr = 0;
+
+    if (couponCode) {
+      const normalizedCode = couponCode.trim().toUpperCase();
+      const coupon = await prisma.coupon.findUnique({
+        where: { code: normalizedCode },
+      });
+      const baseAmountInInr = verifiedAmountInPaise / 100;
+      const evalResult = evaluateCoupon(coupon, baseAmountInInr);
+
+      if (!evalResult.valid) {
+        return NextResponse.json(
+          { error: evalResult.error },
+          { status: 400 },
+        );
+      }
+
+      appliedCouponCode = evalResult.code;
+      discountAmountInInr = evalResult.discountAmount;
+      verifiedAmountInPaise = Math.round(evalResult.finalAmount * 100);
     }
 
     if (verifiedAmountInPaise < 100) {
@@ -77,7 +112,7 @@ export async function POST(req: Request) {
       );
     }
 
-    // 5. Create Order via Razorpay SDK
+    // 6. Create Order via Razorpay SDK
     const razorpay = new Razorpay({
       key_id: keyId,
       key_secret: keySecret,
@@ -89,7 +124,12 @@ export async function POST(req: Request) {
       amount: verifiedAmountInPaise,
       currency: currency || "INR",
       receipt,
-      notes: (notes as any) || {},
+      notes: {
+        ...((notes as any) || {}),
+        ...(appliedCouponCode
+          ? { couponCode: appliedCouponCode, discountAmount: String(discountAmountInInr) }
+          : {}),
+      },
     });
 
     return NextResponse.json(
@@ -98,6 +138,8 @@ export async function POST(req: Request) {
         amount: order.amount,
         currency: order.currency,
         key: keyId,
+        couponCode: appliedCouponCode,
+        discountAmount: discountAmountInInr,
       },
       {
         headers: {

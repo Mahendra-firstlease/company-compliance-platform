@@ -50,7 +50,7 @@ export function ModalCloseButton({ className }: ModalCloseButtonProps) {
       type="button"
       onClick={onClose}
       className={cn(
-        "rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-600 transition-colors cursor-pointer",
+        "rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-600 transition-colors cursor-pointer min-h-[36px] min-w-[36px] flex items-center justify-center touch-manipulation",
         className,
       )}
       aria-label="Close modal"
@@ -74,11 +74,11 @@ export function ModalHeader({
   return (
     <div
       className={cn(
-        "flex items-start justify-between px-6 pt-6 pb-2 border-b border-slate-100",
+        "flex items-start justify-between px-4 sm:px-6 pt-4 sm:pt-6 pb-3 border-b border-slate-100 shrink-0",
         className,
       )}
     >
-      <div className="flex-1">{children}</div>
+      <div className="flex-1 min-w-0">{children}</div>
       {showCloseButton && (
         <ModalCloseButton className="shrink-0 -mt-1 -mr-1 ml-4" />
       )}
@@ -124,7 +124,12 @@ export interface ModalBodyProps {
 
 export function ModalBody({ children, className }: ModalBodyProps) {
   return (
-    <div className={cn("px-6 py-4 text-sm text-slate-600", className)}>
+    <div
+      className={cn(
+        "px-4 sm:px-6 py-4 text-sm text-slate-600 flex-1 overflow-y-auto min-h-0 overscroll-contain",
+        className,
+      )}
+    >
       {children}
     </div>
   );
@@ -139,7 +144,7 @@ export function ModalFooter({ children, className }: ModalFooterProps) {
   return (
     <div
       className={cn(
-        "flex items-center justify-end gap-3 px-6 py-4 bg-slate-50/50 border-t border-slate-100 rounded-b-xl",
+        "flex flex-col-reverse sm:flex-row sm:items-center sm:justify-end gap-2.5 sm:gap-3 px-4 sm:px-6 py-3.5 sm:py-4 bg-slate-50/80 border-t border-slate-100 rounded-b-2xl shrink-0",
         className,
       )}
     >
@@ -159,15 +164,15 @@ const sizeClasses = {
   "3xl": "max-w-3xl",
   "4xl": "max-w-4xl",
   "5xl": "max-w-5xl",
-  full: "max-w-full h-full rounded-none",
+  full: "max-w-full h-full max-h-full rounded-none my-0",
 };
 
 const positionClasses = {
   center: "items-center justify-center",
-  top: "items-start justify-center pt-10 sm:pt-20",
-  bottom: "items-end justify-center pb-10 sm:pb-20",
-  left: "items-center justify-start pl-0 sm:pl-10",
-  right: "items-center justify-end pr-0 sm:pr-10",
+  top: "items-start justify-center pt-6 sm:pt-12",
+  bottom: "items-end justify-center pb-6 sm:pb-12",
+  left: "items-center justify-start pl-0 sm:pl-8",
+  right: "items-center justify-end pr-0 sm:pr-8",
 };
 
 const animationClasses = {
@@ -223,22 +228,27 @@ export default function Modal({
         <ModalOverlay />
 
         <div
-          className={cn(
-            "fixed inset-0 z-50 flex w-screen overflow-y-auto p-4",
-            positionClasses[position],
-          )}
+          className="fixed inset-0 z-50 overflow-y-auto"
           onClick={handleBackdropClick}
         >
-          <DialogPanel
-            transition
+          <div
             className={cn(
-              "w-full bg-white rounded-lg shadow-2xl border border-slate-100 flex flex-col overflow-hidden max-h-[90vh]",
-              sizeClasses[size],
-              animationClasses[animation],
+              "flex min-h-full w-full p-2.5 sm:p-4 md:p-6 text-center",
+              positionClasses[position],
             )}
           >
-            {children}
-          </DialogPanel>
+            <DialogPanel
+              transition
+              className={cn(
+                "w-full bg-white rounded-2xl shadow-2xl border border-slate-100 flex flex-col text-left align-middle my-auto",
+                "max-h-[calc(100dvh-2rem)] sm:max-h-[calc(100dvh-3rem)] overflow-hidden",
+                sizeClasses[size],
+                animationClasses[animation],
+              )}
+            >
+              {children}
+            </DialogPanel>
+          </div>
         </div>
       </Dialog>
     </ModalContext.Provider>

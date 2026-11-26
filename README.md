@@ -30,7 +30,7 @@ npm install
 npx prisma db push
 
 # 3. Seed admin account & services catalog
-npx tsx prisma/seed.ts
+npx tsx prisma/
 
 # 4. Start development server
 npm run dev

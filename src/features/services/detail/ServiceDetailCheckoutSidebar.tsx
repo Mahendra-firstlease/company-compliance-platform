@@ -21,11 +21,6 @@ export default function ServiceDetailCheckoutSidebar({
           <span className="text-3xl font-bold text-slate-900">
             ₹{service.price.toLocaleString("en-IN")}
           </span>
-          {service.originalPrice && (
-            <span className="text-sm text-slate-400 line-through">
-              ₹{service.originalPrice.toLocaleString("en-IN")}
-            </span>
-          )}
         </div>
         <p className="text-xs text-slate-500 leading-relaxed">
           {service.governmentFee && service.professionalFee

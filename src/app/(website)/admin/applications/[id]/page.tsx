@@ -20,8 +20,11 @@ import {
   Send,
   Eye,
   Check,
+  Lock,
+  RotateCcw,
 } from "lucide-react";
 import Button from "@/components/common/Button";
+import DocumentPreviewModal from "@/features/admin/applications/DocumentPreviewModal";
 import Input from "@/components/forms/Input";
 import FieldValue from "@/components/common/FieldValue";
 import { Card, CardContent } from "@/components/ui/card";
@@ -43,6 +46,7 @@ import {
   getSubmittedFormEntries,
   getWorkflowBlockers,
   isFormDataApproved,
+  isVerificationLocked,
 } from "@/lib/application-workflow";
 
 export default function AdminApplicationDetailPage() {
@@ -55,6 +59,8 @@ export default function AdminApplicationDetailPage() {
   const [isLoading, setIsLoading] = useState(true);
   const [isUpdatingStatus, setIsUpdatingStatus] = useState<string | null>(null);
   const [queryText, setQueryText] = useState("");
+  const [isMessageModalOpen, setIsMessageModalOpen] = useState(false);
+  const [isSendingQuery, setIsSendingQuery] = useState(false);
   const [isUploadingCert, setIsUploadingCert] = useState(false);
   const [certName, setCertName] = useState("");
   const [certFiles, setCertFiles] = useState<UploadedFile[]>([]);
@@ -76,6 +82,8 @@ export default function AdminApplicationDetailPage() {
   const submittedFormEntries = getSubmittedFormEntries(
     application?.formData || {},
   );
+
+  const isLocked = isVerificationLocked(application?.status);
 
   // Load application details
   useEffect(() => {
@@ -99,6 +107,16 @@ export default function AdminApplicationDetailPage() {
   // Handle Verify Document
   const handleVerifyDoc = async (docKey: string) => {
     if (!application) return;
+    if (isVerificationLocked(application.status)) {
+      notify.error("Filing is completed / locked. Verification audit records cannot be modified.");
+      return;
+    }
+
+    if (docVerifications[docKey]?.status === "DEFECTIVE") {
+      notify.error("This document was flagged as defective. Undo the defect flag before approving.");
+      return;
+    }
+
     const updatedVerifications = {
       ...docVerifications,
       [docKey]: { status: "VERIFIED" as const },
@@ -115,9 +133,37 @@ export default function AdminApplicationDetailPage() {
 
     if (res.success && res.data) {
       setApplication(res.data);
-      notify.success(`Document '${docKey}' verified successfully!`);
+      notify.success(`Document '${docKey.replace(/_/g, " ")}' verified successfully!`);
     } else {
       notify.error("Failed to verify document.");
+    }
+  };
+
+  // Handle Reset Document Verification (Undo Flag or Revoke Verification)
+  const handleResetDocVerification = async (docKey: string) => {
+    if (!application) return;
+    if (isVerificationLocked(application.status)) {
+      notify.error("Filing is completed / locked. Verification audit records cannot be modified.");
+      return;
+    }
+
+    const updatedVerifications = { ...docVerifications };
+    delete updatedVerifications[docKey];
+    setDocVerifications(updatedVerifications);
+
+    const currentForm = (application.formData || {}) as Record<string, any>;
+    const res = await updateApplication(application.id, {
+      formData: {
+        ...currentForm,
+        _docVerification: updatedVerifications,
+      },
+    });
+
+    if (res.success && res.data) {
+      setApplication(res.data);
+      notify.info(`Document '${docKey.replace(/_/g, " ")}' reset to unreviewed state.`);
+    } else {
+      notify.error("Failed to reset document verification status.");
     }
   };
 
@@ -125,6 +171,11 @@ export default function AdminApplicationDetailPage() {
   const handleSendFieldQuery = async (fieldKey: string) => {
     if (!application || !fieldQueryInput.trim()) {
       notify.error("Please enter a correction note for this field.");
+      return;
+    }
+
+    if (isVerificationLocked(application.status)) {
+      notify.error("Filing is completed / locked. Cannot raise queries on completed filing.");
       return;
     }
 
@@ -160,6 +211,10 @@ export default function AdminApplicationDetailPage() {
 
   const handleClearFieldQuery = async (fieldKey: string) => {
     if (!application) return;
+    if (isVerificationLocked(application.status)) {
+      notify.error("Filing is completed / locked. Cannot modify field queries.");
+      return;
+    }
 
     const currentForm = (application.formData || {}) as Record<string, any>;
     const currentQueries = { ...((currentForm._fieldQueries || {}) as Record<string, any>) };
@@ -186,6 +241,11 @@ export default function AdminApplicationDetailPage() {
   // Handle Flag Defective with Smart Query Auto-fill
   const handleConfirmFlagDefective = async () => {
     if (!application || !flaggingDocKey) return;
+    if (isVerificationLocked(application.status)) {
+      notify.error("Filing is completed / locked. Cannot flag documents on completed filing.");
+      setFlaggingDocKey(null);
+      return;
+    }
     const reasonText =
       selectedReason === "Other" ? customReason.trim() : selectedReason;
     if (!reasonText) {
@@ -209,13 +269,13 @@ export default function AdminApplicationDetailPage() {
 
     if (res.success && res.data) {
       setApplication(res.data);
-      const autoQueryMsg = `Document verification issue identified on '${flaggingDocKey}': ${reasonText}. Please re-upload a clear and valid copy.`;
+      const autoQueryMsg = `Document verification issue identified on '${flaggingDocKey.replace(/_/g, " ")}': ${reasonText}. Please re-upload a clear and valid copy.`;
       setQueryText(autoQueryMsg);
-      notify.warning(`'${flaggingDocKey}' flagged as defective  Message pre-filled below.`);
+      notify.warning(`'${flaggingDocKey.replace(/_/g, " ")}' flagged as defective – Message pre-filled.`);
       setFlaggingDocKey(null);
       setSelectedReason("");
       setCustomReason("");
-      messageInputRef.current?.scrollIntoView({ behavior: "smooth" });
+      setIsMessageModalOpen(true);
     } else {
       notify.error("Failed to flag document.");
     }
@@ -294,6 +354,10 @@ export default function AdminApplicationDetailPage() {
 
   const handleApproveFormData = async () => {
     if (!application) return;
+    if (isVerificationLocked(application.status)) {
+      notify.error("Filing is completed / locked. Form details cannot be modified.");
+      return;
+    }
 
     const currentForm = (application.formData || {}) as Record<string, any>;
     const res = await updateApplication(application.id, {
@@ -318,6 +382,7 @@ export default function AdminApplicationDetailPage() {
       notify.error("Please enter a message for the client.");
       return;
     }
+    setIsSendingQuery(true);
     try {
       const currentForm = (application.formData || {}) as Record<string, any>;
       const currentQueries = { ...((currentForm._fieldQueries || {}) as Record<string, any>) };
@@ -361,6 +426,7 @@ export default function AdminApplicationDetailPage() {
       if (res.success && res.data) {
         setApplication(res.data);
         setQueryText("");
+        setIsMessageModalOpen(false);
         if (smartMatchedCount > 0) {
           notify.success(`Message sent & smart-matched ${smartMatchedCount} field(s) for client correction.`);
         } else {
@@ -371,6 +437,8 @@ export default function AdminApplicationDetailPage() {
       }
     } catch (err) {
       notify.error("Failed to send message.");
+    } finally {
+      setIsSendingQuery(false);
     }
   };
 
@@ -478,8 +546,22 @@ export default function AdminApplicationDetailPage() {
   // Template Quick Click Helper
   const applyTemplate = (template: string) => {
     setQueryText(template);
-    messageInputRef.current?.focus();
+    setIsMessageModalOpen(true);
+    setTimeout(() => {
+      messageInputRef.current?.focus();
+    }, 50);
   };
+
+  // Close message modal on Escape key
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && isMessageModalOpen) {
+        setIsMessageModalOpen(false);
+      }
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [isMessageModalOpen]);
 
   // Calculate Next Step Configuration
   const nextStepInfo = useMemo(() => {
@@ -577,20 +659,23 @@ export default function AdminApplicationDetailPage() {
 
   // Active step ranking for horizontal stepper
   const currentStepMap: Record<string, number> = {
-    PAYMENT_PENDING: 1,
+    PAYMENT_PENDING: 0,
     PAYMENT_CONFIRMED: 1,
     DOCUMENTS_PENDING: 1,
     UNDER_REVIEW: 2,
     SUBMITTED: 3,
     APPROVED: 4,
   };
-  const activeStepNo = currentStepMap[application.status] || 2;
+  const activeStepNo = currentStepMap[application.status] ?? 0;
 
   const stepperSteps = [
     {
       num: 1,
-      title: "Payment verified",
-      subtitle: `Razorpay · ${formatDate(application.createdAt)}`,
+      title: application.status === "PAYMENT_PENDING" ? "Payment pending" : "Payment verified",
+      subtitle:
+        application.status === "PAYMENT_PENDING"
+          ? "Awaiting customer payment"
+          : `Razorpay · ${formatDate(application.createdAt)}`,
     },
     {
       num: 2,
@@ -647,8 +732,18 @@ export default function AdminApplicationDetailPage() {
           </div>
         </div>
 
-        {/* Status Badge */}
-        <div className="shrink-0 self-start md:self-center">
+        {/* Actions & Status Badge */}
+        <div className="shrink-0 flex items-center gap-2.5 self-start md:self-center flex-wrap">
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={() => setIsMessageModalOpen(true)}
+            className="flex items-center gap-2 text-xs font-bold border-slate-300 text-slate-700 hover:text-primary hover:border-primary bg-white h-9 px-3.5 rounded-lg shadow-2xs cursor-pointer"
+          >
+            <MessageSquare size={14} className="text-primary" />
+            Message customer
+          </Button>
           <span className="inline-flex items-center gap-1.5 bg-emerald-50 text-emerald-700 border border-emerald-200/80 rounded-full px-3.5 py-1 text-xs font-bold shadow-2xs">
             <Check size={14} className="stroke-[2.5]" /> Payment confirmed
           </span>
@@ -705,298 +800,359 @@ export default function AdminApplicationDetailPage() {
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 items-start">
         {/* Left Column (Approx 66% width) */}
         <div className="lg:col-span-2 space-y-6">
-          {/* Card 1: NEXT STEP */}
-          <Card>
-            <CardContent className="p-6 space-y-5">
-              <div className="flex items-center justify-between gap-3">
-                <span className="text-[11px] font-extrabold uppercase tracking-wider text-slate-500">
-                  NEXT STEP
-                </span>
-                {itemsNeedingAction > 0 ? (
-                  <span className="bg-amber-100/90 text-amber-900 border border-amber-200 px-3 py-0.5 rounded-full text-xs font-bold flex items-center gap-1.5">
-                    <AlertTriangle size={13} className="text-amber-700" />
-                    <span>
-                      {itemsNeedingAction} item
-                      {itemsNeedingAction > 1 ? "s" : ""} needs action
-                    </span>
-                  </span>
-                ) : (
-                  <span className="bg-emerald-100/90 text-emerald-900 border border-emerald-200 px-3 py-0.5 rounded-full text-xs font-bold flex items-center gap-1.5">
-                    <CheckCircle2 size={13} className="text-emerald-700" />
-                    <span>Ready to advance</span>
-                  </span>
+          {/* Card 1: NEXT STEP / WORKFLOW STATUS */}
+          {(() => {
+            const isCompleted = !nextStepInfo?.target;
+
+            return (
+              <Card
+                className={`overflow-hidden transition-all ${
+                  isCompleted
+                    ? "border-emerald-200/90 shadow-xs"
+                    : "border-slate-200/90 shadow-xs"
+                }`}
+              >
+                {/* Top accent line for completed state */}
+                {isCompleted && (
+                  <div className="h-1 bg-gradient-to-r from-emerald-500 via-teal-500 to-emerald-600" />
                 )}
-              </div>
 
-              <div>
-                <h2 className="text-xl font-bold text-slate-900 tracking-tight">
-                  {nextStepInfo?.title}
-                </h2>
-                <p className="text-xs text-slate-500 mt-0.5">
-                  {nextStepInfo?.description}
-                </p>
-              </div>
-
-              {/* Checklist Items */}
-              <div className="space-y-2.5">
-                {/* 1. Payment Received */}
-                <div className="p-3.5 rounded-xl border border-slate-200/80 bg-white flex items-center justify-between gap-3 text-xs">
-                  <div className="flex items-center gap-3 min-w-0">
-                    <div className="size-6 rounded-full bg-emerald-100 text-emerald-700 flex items-center justify-center shrink-0">
-                      <Check size={14} className="stroke-[2.5]" />
-                    </div>
-                    <div className="min-w-0">
-                      <p className="font-bold text-slate-900">Payment received</p>
-                      <p className="text-[11px] text-slate-500">
-                        ₹{(application.totalFee || 0).toLocaleString("en-IN")} paid via Razorpay
-                      </p>
-                    </div>
-                  </div>
-                  <span className="text-xs font-bold text-emerald-700 shrink-0">
-                    Done
-                  </span>
-                </div>
-
-                {/* 2. Customer Queries Resolved */}
-                <div
-                  className={`p-3.5 rounded-xl border text-xs flex items-center justify-between gap-3 ${
-                    application.query
-                      ? "border-amber-200 bg-amber-50/50"
-                      : "border-slate-200/80 bg-white"
-                  }`}
-                >
-                  <div className="flex items-center gap-3 min-w-0">
-                    <div
-                      className={`size-6 rounded-full flex items-center justify-center shrink-0 ${
-                        application.query
-                          ? "bg-amber-100 text-amber-800"
-                          : "bg-emerald-100 text-emerald-700"
-                      }`}
-                    >
-                      {application.query ? (
-                        <AlertTriangle size={13} />
-                      ) : (
-                        <Check size={14} className="stroke-[2.5]" />
-                      )}
-                    </div>
-                    <div className="min-w-0">
-                      <p className="font-bold text-slate-900">
-                        Customer queries resolved
-                      </p>
-                      <p className="text-[11px] text-slate-500 truncate">
-                        {application.query
-                          ? `Active query: "${application.query}"`
-                          : "No open queries"}
-                      </p>
-                    </div>
-                  </div>
-                  {application.query ? (
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      onClick={handleClearQuery}
-                      className="border-amber-300 text-amber-900 hover:bg-amber-100 font-bold text-xs py-1 px-3 h-8 rounded-lg shrink-0 cursor-pointer"
-                    >
-                      Resolve query
-                    </Button>
-                  ) : (
-                    <span className="text-xs font-bold text-emerald-700 shrink-0">
-                      Done
+                <CardContent className="p-5 sm:p-6 space-y-5">
+                  {/* Card Header Eyebrow & Status Badge */}
+                  <div className="flex items-center justify-between gap-3">
+                    <span className="text-[11px] font-black uppercase tracking-wider text-slate-500">
+                      {isCompleted ? "WORKFLOW STATUS" : "NEXT STEP"}
                     </span>
-                  )}
-                </div>
-
-                {/* 3. Documents Uploaded and Verified */}
-                <div
-                  className={`p-3.5 rounded-xl border text-xs flex items-center justify-between gap-3 ${
-                    docSummary.total === 0 || !filesApproved
-                      ? "border-amber-200 bg-amber-50/60"
-                      : "border-slate-200/80 bg-white"
-                  }`}
-                >
-                  <div className="flex items-center gap-3 min-w-0">
-                    <div
-                      className={`size-6 rounded-full flex items-center justify-center shrink-0 ${
-                        docSummary.total === 0 || !filesApproved
-                          ? "bg-amber-100 text-amber-800"
-                          : "bg-emerald-100 text-emerald-700"
-                      }`}
-                    >
-                      {docSummary.total === 0 || !filesApproved ? (
-                        <span className="font-black text-xs">!</span>
-                      ) : (
-                        <Check size={14} className="stroke-[2.5]" />
-                      )}
-                    </div>
-                    <div className="min-w-0">
-                      <p className="font-bold text-slate-900">
-                        Documents uploaded and verified
-                      </p>
-                      <p className="text-[11px] text-amber-800 font-medium">
-                        {docSummary.total === 0
-                          ? "The customer has not uploaded any files yet"
-                          : filesApproved
-                            ? `All ${docSummary.total} documents verified`
-                            : `${docSummary.verified}/${docSummary.total} verified (${docSummary.defective > 0 ? `${docSummary.defective} defective` : `${docSummary.pending} pending`})`}
-                      </p>
-                    </div>
-                  </div>
-
-                  {docSummary.total === 0 ? (
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      onClick={() => {
-                        applyTemplate(
-                          "Please upload the required verification documents in your workspace so we can proceed with your application.",
-                        );
-                      }}
-                      className="border-amber-300 text-amber-900 hover:bg-amber-100 font-bold text-xs py-1 px-3 h-8 rounded-lg shrink-0 cursor-pointer bg-white"
-                    >
-                      Request documents
-                    </Button>
-                  ) : !filesApproved ? (
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      onClick={() => {
-                        documentsSectionRef.current?.scrollIntoView({
-                          behavior: "smooth",
-                        });
-                      }}
-                      className="border-amber-300 text-amber-900 hover:bg-amber-100 font-bold text-xs py-1 px-3 h-8 rounded-lg shrink-0 cursor-pointer bg-white"
-                    >
-                      Review documents
-                    </Button>
-                  ) : (
-                    <span className="text-xs font-bold text-emerald-700 shrink-0">
-                      Done
-                    </span>
-                  )}
-                </div>
-              </div>
-
-              {/* Action Button & Explanatory Text */}
-              <div className="pt-2 flex flex-col sm:flex-row sm:items-center gap-3">
-                {nextStepInfo?.target ? (
-                  <Button
-                    variant="primary"
-                    size="md"
-                    onClick={() => handleUpdateStatus(nextStepInfo.target!)}
-                    disabled={
-                      isUpdatingStatus !== null || !nextStepInfo.canAdvance
-                    }
-                    title={nextStepInfo.blockers[0]}
-                    className={`font-bold text-xs py-2.5 px-6 rounded-lg shrink-0 cursor-pointer ${
-                      nextStepInfo.canAdvance
-                        ? "bg-[#008069] hover:bg-[#00705c] text-white"
-                        : "bg-slate-200 text-slate-500 cursor-not-allowed border-0 opacity-80"
-                    }`}
-                  >
-                    {isUpdatingStatus ? (
-                      <span className="flex items-center gap-1.5">
-                        <Loader2 size={14} className="animate-spin" /> Updating...
+                    {isCompleted ? (
+                      <span className="bg-emerald-50 text-emerald-800 border border-emerald-200 px-3 py-1 rounded-full text-xs font-bold flex items-center gap-1.5 shadow-2xs">
+                        <CheckCircle2
+                          size={13}
+                          className="text-emerald-600 stroke-[2.5]"
+                        />
+                        <span>All milestones complete</span>
+                      </span>
+                    ) : itemsNeedingAction > 0 ? (
+                      <span className="bg-amber-50 text-amber-900 border border-amber-200 px-3 py-1 rounded-full text-xs font-bold flex items-center gap-1.5 shadow-2xs">
+                        <AlertTriangle size={13} className="text-amber-600" />
+                        <span>
+                          {itemsNeedingAction} item
+                          {itemsNeedingAction > 1 ? "s" : ""} need action
+                        </span>
                       </span>
                     ) : (
-                      nextStepInfo.buttonLabel
+                      <span className="bg-emerald-50 text-emerald-800 border border-emerald-200 px-3 py-1 rounded-full text-xs font-bold flex items-center gap-1.5 shadow-2xs">
+                        <CheckCircle2
+                          size={13}
+                          className="text-emerald-600 stroke-[2.5]"
+                        />
+                        <span>Ready to advance</span>
+                      </span>
                     )}
-                  </Button>
-                ) : (
-                  <span className="text-xs font-bold text-emerald-800 bg-emerald-50 border border-emerald-200 px-4 py-2 rounded-lg">
-                    ✔ Application Completed
-                  </span>
-                )}
-                <span className="text-xs text-slate-500 leading-relaxed">
-                  Unlocks after documents are verified. The certificate is issued
-                  once the ministry approves.
-                </span>
-              </div>
-            </CardContent>
-          </Card>
+                  </div>
 
-          {/* Card 2: Message the Customer */}
-          <Card>
-            <CardContent className="p-6 space-y-4">
-              <div>
-                <h3 className="text-base font-bold text-slate-900">
-                  Message the customer
-                </h3>
-                <p className="text-xs text-slate-500 mt-0.5">
-                  Ask for a document or a correction. The customer sees it in their
-                  workspace.
-                </p>
-              </div>
+                  {/* Stage Title & Description */}
+                  <div className="space-y-1">
+                    <h2 className="text-xl sm:text-2xl font-black text-slate-900 tracking-tight">
+                      {nextStepInfo?.title}
+                    </h2>
+                    <p className="text-xs sm:text-sm text-slate-500 leading-relaxed font-normal">
+                      {nextStepInfo?.description}
+                    </p>
+                  </div>
 
-              {/* Quick Templates */}
-              <div className="flex items-center gap-2 flex-wrap pt-1 text-xs">
-                <span className="text-slate-500 font-medium">Quick templates</span>
-                <button
-                  type="button"
-                  onClick={() =>
-                    applyTemplate(
-                      "Please upload the required verification documents in your workspace so we can proceed with your application.",
-                    )
-                  }
-                  className="px-3 py-1 rounded-full border border-slate-300 text-slate-700 hover:border-slate-400 hover:bg-slate-50 font-semibold cursor-pointer transition-colors"
-                >
-                  Request documents
-                </button>
-                <button
-                  type="button"
-                  onClick={() =>
-                    applyTemplate(
-                      "Some submitted details require correction. Please review your form information and update accordingly.",
-                    )
-                  }
-                  className="px-3 py-1 rounded-full border border-slate-300 text-slate-700 hover:border-slate-400 hover:bg-slate-50 font-semibold cursor-pointer transition-colors"
-                >
-                  Correct details
-                </button>
-                <button
-                  type="button"
-                  onClick={() =>
-                    applyTemplate(
-                      "We need additional clarification regarding your filing before we can submit it to the government portal.",
-                    )
-                  }
-                  className="px-3 py-1 rounded-full border border-slate-300 text-slate-700 hover:border-slate-400 hover:bg-slate-50 font-semibold cursor-pointer transition-colors"
-                >
-                  Need clarification
-                </button>
-              </div>
+                  {/* Checklist Items */}
+                  <div className="space-y-3">
+                    {/* 1. Payment Received */}
+                    <div
+                      className={`p-3.5 sm:p-4 rounded-xl border transition-colors flex items-center justify-between gap-3 shadow-2xs ${
+                        application.status === "PAYMENT_PENDING"
+                          ? "border-amber-200 bg-amber-50/50 hover:bg-amber-50/70"
+                          : "border-slate-200/90 bg-white hover:border-slate-300"
+                      }`}
+                    >
+                      <div className="flex items-center gap-3.5 min-w-0">
+                        <div
+                          className={`size-9 rounded-xl border flex items-center justify-center shrink-0 ${
+                            application.status === "PAYMENT_PENDING"
+                              ? "bg-amber-100/80 text-amber-800 border-amber-200"
+                              : "bg-emerald-50 text-emerald-700 border-emerald-100"
+                          }`}
+                        >
+                          {application.status === "PAYMENT_PENDING" ? (
+                            <AlertTriangle size={15} className="stroke-[2.5]" />
+                          ) : (
+                            <Check size={16} className="stroke-[2.5]" />
+                          )}
+                        </div>
+                        <div className="min-w-0">
+                          <p className="font-bold text-slate-900 text-xs sm:text-sm">
+                            {application.status === "PAYMENT_PENDING"
+                              ? "Payment pending"
+                              : "Payment received"}
+                          </p>
+                          <p className="text-xs text-slate-500 font-medium mt-0.5">
+                            ₹{(application.totalFee || 0).toLocaleString("en-IN")}{" "}
+                            {application.status === "PAYMENT_PENDING"
+                              ? "awaiting customer payment"
+                              : "paid via Razorpay"}
+                          </p>
+                        </div>
+                      </div>
+                      {application.status === "PAYMENT_PENDING" ? (
+                        <span className="inline-flex items-center gap-1 text-[11px] font-bold text-amber-800 bg-amber-100/80 border border-amber-200 px-2.5 py-1 rounded-md shrink-0">
+                          Unpaid
+                        </span>
+                      ) : (
+                        <span className="inline-flex items-center gap-1 text-[11px] font-bold text-emerald-800 bg-emerald-50 border border-emerald-200/80 px-2.5 py-1 rounded-md shrink-0">
+                          <Check size={12} className="stroke-[2.5] text-emerald-600" />
+                          Done
+                        </span>
+                      )}
+                    </div>
 
-              {/* Textarea */}
-              <div className="space-y-1.5">
-                <label className="block text-xs font-bold text-slate-700">
-                  Your message
-                </label>
-                <textarea
-                  ref={messageInputRef}
-                  rows={4}
-                  maxLength={1000}
-                  value={queryText}
-                  onChange={(e) => setQueryText(e.target.value)}
-                  placeholder="Write a message for the customer..."
-                  className="w-full text-xs p-3 rounded-lg border border-slate-300 focus:outline-none focus:ring-2 focus:ring-emerald-600/30 focus:border-emerald-700 bg-white leading-relaxed resize-y"
-                />
-                <div className="flex justify-end text-[11px] text-slate-400 font-mono">
-                  {queryText.length} / 1000
-                </div>
-              </div>
+                    {/* 2. Customer Queries Resolved */}
+                    <div
+                      className={`p-3.5 sm:p-4 rounded-xl border transition-colors flex items-center justify-between gap-3 shadow-2xs ${
+                        application.query
+                          ? "border-amber-200 bg-amber-50/50 hover:bg-amber-50/70"
+                          : "border-slate-200/90 bg-white hover:border-slate-300"
+                      }`}
+                    >
+                      <div className="flex items-center gap-3.5 min-w-0">
+                        <div
+                          className={`size-9 rounded-xl flex items-center justify-center shrink-0 border ${
+                            application.query
+                              ? "bg-amber-100/80 text-amber-800 border-amber-200"
+                              : "bg-emerald-50 text-emerald-700 border-emerald-100"
+                          }`}
+                        >
+                          {application.query ? (
+                            <AlertTriangle size={15} className="stroke-[2.5]" />
+                          ) : (
+                            <Check size={16} className="stroke-[2.5]" />
+                          )}
+                        </div>
+                        <div className="min-w-0">
+                          <p className="font-bold text-slate-900 text-xs sm:text-sm">
+                            Customer queries resolved
+                          </p>
+                          <p
+                            className={`text-xs font-medium mt-0.5 truncate ${
+                              application.query
+                                ? "text-amber-900 font-semibold"
+                                : "text-slate-500"
+                            }`}
+                          >
+                            {application.query
+                              ? `Active query: "${application.query}"`
+                              : "No open queries"}
+                          </p>
+                        </div>
+                      </div>
+                      {application.query ? (
+                        <div className="flex items-center gap-2 shrink-0">
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            onClick={() => setIsMessageModalOpen(true)}
+                            className="border-slate-300 text-slate-700 hover:bg-white font-bold text-xs py-1 px-3 min-h-[44px] sm:min-h-8 sm:h-8 rounded-lg shrink-0 cursor-pointer touch-manipulation"
+                          >
+                            Edit query
+                          </Button>
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            onClick={handleClearQuery}
+                            className="border-amber-300 text-amber-900 hover:bg-amber-100 font-bold text-xs py-1 px-3 min-h-[44px] sm:min-h-8 sm:h-8 rounded-lg shrink-0 cursor-pointer bg-white touch-manipulation"
+                          >
+                            Resolve query
+                          </Button>
+                        </div>
+                      ) : (
+                        <span className="inline-flex items-center gap-1 text-[11px] font-bold text-emerald-800 bg-emerald-50 border border-emerald-200/80 px-2.5 py-1 rounded-md shrink-0">
+                          <Check
+                            size={12}
+                            className="stroke-[2.5] text-emerald-600"
+                          />
+                          Done
+                        </span>
+                      )}
+                    </div>
 
-              {/* Send Button */}
-              <div>
-                <Button
-                  variant="primary"
-                  size="md"
-                  onClick={handleRaiseQuery}
-                  className="bg-[#008069] hover:bg-[#00705c] text-white font-bold text-xs py-2.5 px-5 rounded-lg flex items-center gap-2 cursor-pointer shadow-xs"
-                >
-                  <Send size={14} /> Send to customer
-                </Button>
-              </div>
-            </CardContent>
-          </Card>
+                    {/* 3. Documents Uploaded and Verified */}
+                    <div
+                      className={`p-3.5 sm:p-4 rounded-xl border transition-colors flex items-center justify-between gap-3 shadow-2xs ${
+                        docSummary.total === 0 || !filesApproved
+                          ? "border-amber-200 bg-amber-50/50 hover:bg-amber-50/70"
+                          : "border-slate-200/90 bg-white hover:border-slate-300"
+                      }`}
+                    >
+                      <div className="flex items-center gap-3.5 min-w-0">
+                        <div
+                          className={`size-9 rounded-xl flex items-center justify-center shrink-0 border ${
+                            docSummary.total === 0 || !filesApproved
+                              ? "bg-amber-100/80 text-amber-800 border-amber-200"
+                              : "bg-emerald-50 text-emerald-700 border-emerald-100"
+                          }`}
+                        >
+                          {docSummary.total === 0 || !filesApproved ? (
+                            <AlertTriangle size={15} className="stroke-[2.5]" />
+                          ) : (
+                            <Check size={16} className="stroke-[2.5]" />
+                          )}
+                        </div>
+                        <div className="min-w-0">
+                          <p className="font-bold text-slate-900 text-xs sm:text-sm">
+                            Documents uploaded and verified
+                          </p>
+                          <p
+                            className={`text-xs font-medium mt-0.5 ${
+                              docSummary.total === 0 || !filesApproved
+                                ? "text-amber-900 font-semibold"
+                                : "text-slate-500"
+                            }`}
+                          >
+                            {docSummary.total === 0
+                              ? "The customer has not uploaded any files yet"
+                              : filesApproved
+                                ? `All ${docSummary.total} documents verified`
+                                : `${docSummary.verified}/${docSummary.total} verified (${
+                                    docSummary.defective > 0
+                                      ? `${docSummary.defective} defective`
+                                      : `${docSummary.pending} pending`
+                                  })`}
+                          </p>
+                        </div>
+                      </div>
+
+                      {docSummary.total === 0 ? (
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          onClick={() => {
+                            applyTemplate(
+                              "Please upload the required verification documents in your workspace so we can proceed with your application.",
+                            );
+                          }}
+                          className="border-amber-300 text-amber-900 hover:bg-amber-100 font-bold text-xs py-1 px-3 min-h-[44px] sm:min-h-8 sm:h-8 rounded-lg shrink-0 cursor-pointer bg-white touch-manipulation"
+                        >
+                          Request documents
+                        </Button>
+                      ) : !filesApproved ? (
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          onClick={() => {
+                            documentsSectionRef.current?.scrollIntoView({
+                              behavior: "smooth",
+                            });
+                          }}
+                          className="border-amber-300 text-amber-900 hover:bg-amber-100 font-bold text-xs py-1 px-3 min-h-[44px] sm:min-h-8 sm:h-8 rounded-lg shrink-0 cursor-pointer bg-white touch-manipulation"
+                        >
+                          Review documents
+                        </Button>
+                      ) : (
+                        <span className="inline-flex items-center gap-1 text-[11px] font-bold text-emerald-800 bg-emerald-50 border border-emerald-200/80 px-2.5 py-1 rounded-md shrink-0">
+                          <Check
+                            size={12}
+                            className="stroke-[2.5] text-emerald-600"
+                          />
+                          Done
+                        </span>
+                      )}
+                    </div>
+                  </div>
+
+                  {/* Bottom Action Section */}
+                  {isCompleted ? (
+                    <div className="pt-2">
+                      <div className="p-4 rounded-xl bg-gradient-to-r from-emerald-50/90 via-teal-50/50 to-emerald-50/80 border border-emerald-200/80 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-2xs">
+                        <div className="flex items-center gap-3 min-w-0">
+                          <div className="size-9 rounded-xl bg-emerald-600 text-white flex items-center justify-center shrink-0 shadow-xs">
+                            <Check size={18} className="stroke-[3]" />
+                          </div>
+                          <div className="min-w-0">
+                            <p className="text-xs font-extrabold text-emerald-950 uppercase tracking-wide">
+                              Application Completed
+                            </p>
+                            <p className="text-xs text-emerald-800/90 font-medium mt-0.5">
+                              All statutory requirements satisfied and certificate
+                              delivered.
+                            </p>
+                          </div>
+                        </div>
+                        <div className="flex items-center gap-2 shrink-0">
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            onClick={() => setIsMessageModalOpen(true)}
+                            className="text-xs font-bold min-h-[44px] sm:min-h-8.5 sm:h-8.5 px-3.5 rounded-lg border-emerald-300 text-emerald-900 bg-white hover:bg-emerald-50 flex items-center gap-1.5 cursor-pointer shadow-2xs touch-manipulation"
+                          >
+                            <MessageSquare
+                              size={14}
+                              className="text-emerald-700"
+                            />
+                            Message customer
+                          </Button>
+                        </div>
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="pt-3 border-t border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                      <div className="flex flex-wrap items-center gap-2.5">
+                        {nextStepInfo?.target && (
+                          <Button
+                            variant="primary"
+                            size="md"
+                            onClick={() =>
+                              handleUpdateStatus(nextStepInfo.target!)
+                            }
+                            disabled={
+                              isUpdatingStatus !== null ||
+                              !nextStepInfo.canAdvance
+                            }
+                            title={nextStepInfo.blockers[0]}
+                            className={`font-bold text-xs py-2.5 px-6 rounded-lg shrink-0 cursor-pointer ${
+                              nextStepInfo.canAdvance
+                                ? "bg-primary hover:bg-[#155351] text-white shadow-xs"
+                                : "bg-slate-200 text-slate-500 cursor-not-allowed border-0 opacity-80"
+                            }`}
+                          >
+                            {isUpdatingStatus ? (
+                              <span className="flex items-center gap-1.5">
+                                <Loader2 size={14} className="animate-spin" />{" "}
+                                Updating...
+                              </span>
+                            ) : (
+                              nextStepInfo.buttonLabel
+                            )}
+                          </Button>
+                        )}
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="md"
+                          onClick={() => setIsMessageModalOpen(true)}
+                          className="font-bold text-xs py-2.5 px-4 rounded-lg shrink-0 border-slate-300 text-slate-700 hover:bg-slate-50 hover:text-slate-900 flex items-center gap-2 cursor-pointer"
+                        >
+                          <MessageSquare size={14} />
+                          Message customer
+                        </Button>
+                      </div>
+                      <span className="text-xs text-slate-500 leading-relaxed">
+                        {application.status === "UNDER_REVIEW"
+                          ? "Review applicant files and approve submitted details to proceed to government filing."
+                          : application.status === "SUBMITTED"
+                            ? "Awaiting ministry verification. Advance once official government approval is confirmed."
+                            : "Unlocks after documents are verified. The certificate is issued once the ministry approves."}
+                      </span>
+                    </div>
+                  )}
+                </CardContent>
+              </Card>
+            );
+          })()}
 
           {/* 1. Application Details (Full Width Row) */}
           <Card>
@@ -1011,21 +1167,32 @@ export default function AdminApplicationDetailPage() {
                   </p>
                 </div>
                 <div className="flex items-center gap-2">
-                  {submittedFormEntries.length > 0 && !formApproved && (
+                  {submittedFormEntries.length === 0 && !isLocked && (
+                    <span className="text-xs font-bold text-amber-800 bg-amber-50 border border-amber-200 px-3 py-1 rounded-full">
+                      Awaiting Client Form
+                    </span>
+                  )}
+                  {submittedFormEntries.length > 0 && !formApproved && !isLocked && (
                     <Button
                       variant="outline"
                       size="sm"
                       onClick={handleApproveFormData}
-                      className="text-xs font-bold text-emerald-800 bg-emerald-50 border-emerald-200 hover:bg-emerald-100 cursor-pointer flex items-center gap-1.5 h-8 px-3 rounded-lg"
+                      className="text-xs font-bold text-emerald-800 bg-emerald-50 border-emerald-200 hover:bg-emerald-100 cursor-pointer flex items-center gap-1.5 min-h-[44px] sm:min-h-8 sm:h-8 px-3 rounded-lg touch-manipulation"
                     >
                       <CheckCircle size={13} className="text-emerald-700" />
                       <span>Approve Details</span>
                     </Button>
                   )}
-                  {formApproved && (
+                  {submittedFormEntries.length > 0 && formApproved && (
                     <span className="text-xs font-bold text-emerald-800 bg-emerald-50 border border-emerald-200 px-3 py-1 rounded-full flex items-center gap-1.5">
                       <Check size={13} className="text-emerald-700 stroke-[2.5]" />
                       <span>Approved</span>
+                    </span>
+                  )}
+                  {isLocked && (submittedFormEntries.length === 0 || !formApproved) && (
+                    <span className="text-xs font-bold text-slate-600 bg-slate-100 border border-slate-200 px-3 py-1 rounded-full flex items-center gap-1.5">
+                      <Lock size={12} />
+                      <span>Audit Sealed</span>
                     </span>
                   )}
                 </div>
@@ -1085,16 +1252,22 @@ export default function AdminApplicationDetailPage() {
                               {k.replace(/_/g, " ")}
                             </span>
                             {currentFieldQuery ? (
-                              <button
-                                type="button"
-                                onClick={() => handleClearFieldQuery(k)}
-                                className="text-[10px] font-bold text-amber-800 bg-amber-100 hover:bg-amber-200 px-2 py-0.5 rounded-full cursor-pointer flex items-center gap-1 transition-colors"
-                                title="Click to clear query"
-                              >
-                                <span>Query Raised</span>
-                                <span className="font-mono text-slate-500">✕</span>
-                              </button>
-                            ) : (
+                              isLocked ? (
+                                <span className="text-[10px] font-bold text-amber-800 bg-amber-100 px-2 py-0.5 rounded-full">
+                                  Query Recorded
+                                </span>
+                              ) : (
+                                <button
+                                  type="button"
+                                  onClick={() => handleClearFieldQuery(k)}
+                                  className="text-[10px] font-bold text-amber-800 bg-amber-100 hover:bg-amber-200 px-2 py-0.5 rounded-full cursor-pointer flex items-center gap-1 transition-colors"
+                                  title="Click to clear query"
+                                >
+                                  <span>Query Raised</span>
+                                  <span className="font-mono text-slate-500">✕</span>
+                                </button>
+                              )
+                            ) : !isLocked ? (
                               <button
                                 type="button"
                                 onClick={() => {
@@ -1105,7 +1278,7 @@ export default function AdminApplicationDetailPage() {
                               >
                                 Flag Query
                               </button>
-                            )}
+                            ) : null}
                           </div>
 
                           <div className="font-medium text-slate-900 break-words">
@@ -1214,19 +1387,31 @@ export default function AdminApplicationDetailPage() {
                             {docKey.replace(/_/g, " ")}
                           </span>
                           {isVerified ? (
-                            <span className="text-[10px] font-extrabold text-emerald-800 bg-emerald-100 px-2.5 py-0.5 rounded-full">
+                            <span className="text-[10px] font-extrabold text-emerald-800 bg-emerald-100 border border-emerald-200 px-2.5 py-0.5 rounded-full flex items-center gap-1">
+                              <Check size={11} className="stroke-[2.5]" />
                               VERIFIED
                             </span>
                           ) : isDefective ? (
-                            <span className="text-[10px] font-extrabold text-rose-800 bg-rose-100 px-2.5 py-0.5 rounded-full">
+                            <span className="text-[10px] font-extrabold text-rose-800 bg-rose-100 border border-rose-200 px-2.5 py-0.5 rounded-full flex items-center gap-1">
+                              <AlertTriangle size={11} />
                               DEFECTIVE
                             </span>
                           ) : (
-                            <span className="text-[10px] font-extrabold text-amber-800 bg-amber-100 px-2.5 py-0.5 rounded-full">
+                            <span className="text-[10px] font-extrabold text-amber-800 bg-amber-100 border border-amber-200 px-2.5 py-0.5 rounded-full">
                               PENDING
                             </span>
                           )}
                         </div>
+
+                        {/* Defect note if defective */}
+                        {isDefective && verification?.reason && (
+                          <div className="p-2 rounded-lg bg-rose-50 border border-rose-200/80 text-[11px] text-rose-800 leading-tight">
+                            <span className="font-bold block text-[10px] uppercase tracking-wider text-rose-900 mb-0.5">
+                              Defect Identified:
+                            </span>
+                            {verification.reason}
+                          </div>
+                        )}
 
                         <div className="flex items-center justify-between text-[11px] text-slate-500 bg-slate-50 p-2 rounded-lg">
                           <span className="truncate max-w-[200px] font-mono">
@@ -1241,34 +1426,73 @@ export default function AdminApplicationDetailPage() {
                           </button>
                         </div>
 
-                        <div className="flex items-center gap-2 pt-1 border-t border-slate-100">
-                          <Button
-                            variant="outline"
-                            size="sm"
-                            onClick={() => handleVerifyDoc(docKey)}
-                            disabled={isVerified}
-                            className={`h-8 text-xs font-bold px-3 flex-1 rounded-lg ${
-                              isVerified
-                                ? "bg-emerald-50 text-emerald-800 border-emerald-200 cursor-default"
-                                : "text-emerald-700 border-slate-300 hover:bg-emerald-50 cursor-pointer"
-                            }`}
-                          >
-                            {isVerified ? "Verified" : "Verify"}
-                          </Button>
-                          <Button
-                            variant="outline"
-                            size="sm"
-                            onClick={() => setFlaggingDocKey(docKey)}
-                            disabled={isDefective}
-                            className={`h-8 text-xs font-bold px-3 flex-1 rounded-lg ${
-                              isDefective
-                                ? "bg-rose-50 text-rose-800 border-rose-200 cursor-default"
-                                : "text-rose-700 border-slate-300 hover:bg-rose-50 cursor-pointer"
-                            }`}
-                          >
-                            {isDefective ? "Defective" : "Flag"}
-                          </Button>
-                        </div>
+                        {/* Action Row */}
+                        {isLocked ? (
+                          <div className="flex items-center justify-between pt-2 border-t border-slate-100 text-[11px] text-slate-400">
+                            <span className="flex items-center gap-1.5 font-medium">
+                              <Lock size={12} className="text-slate-400" />
+                              {isVerified
+                                ? "Audit record verified"
+                                : isDefective
+                                  ? "Defect recorded"
+                                  : "Review completed"}
+                            </span>
+                            <span className="font-bold text-slate-500 bg-slate-100 px-2 py-0.5 rounded text-[10px]">
+                              Read-only
+                            </span>
+                          </div>
+                        ) : (
+                          <div className="pt-2 border-t border-slate-100">
+                            {isVerified ? (
+                              <div className="flex items-center justify-between gap-2 min-h-[44px] sm:min-h-8 sm:h-8">
+                                <span className="text-xs font-bold text-emerald-700 flex items-center gap-1.5">
+                                  <Check size={14} className="stroke-[2.5]" /> Document Approved
+                                </span>
+                                <button
+                                  type="button"
+                                  onClick={() => handleResetDocVerification(docKey)}
+                                  className="text-[11px] font-semibold text-slate-500 hover:text-slate-800 hover:bg-slate-100 px-3 py-1.5 min-h-[44px] sm:min-h-8 rounded-md transition-colors cursor-pointer flex items-center gap-1 touch-manipulation"
+                                  title="Revoke verification and return to unreviewed"
+                                >
+                                  <RotateCcw size={11} /> Revoke
+                                </button>
+                              </div>
+                            ) : isDefective ? (
+                              <div className="flex items-center justify-between gap-2 min-h-[44px] sm:min-h-8 sm:h-8">
+                                <span className="text-xs font-bold text-rose-700 flex items-center gap-1.5">
+                                  <AlertTriangle size={13} /> Awaiting Client Re-upload
+                                </span>
+                                <button
+                                  type="button"
+                                  onClick={() => handleResetDocVerification(docKey)}
+                                  className="text-[11px] font-semibold text-slate-600 hover:text-slate-900 hover:bg-slate-100 px-3 py-1.5 min-h-[44px] sm:min-h-8 rounded-md transition-colors cursor-pointer flex items-center gap-1 border border-slate-200 touch-manipulation"
+                                  title="Undo defective flag and return to pending review"
+                                >
+                                  <RotateCcw size={11} /> Undo Flag
+                                </button>
+                              </div>
+                            ) : (
+                              <div className="flex items-center gap-2">
+                                <Button
+                                  variant="outline"
+                                  size="sm"
+                                  onClick={() => handleVerifyDoc(docKey)}
+                                  className="min-h-[44px] sm:min-h-8 sm:h-8 text-xs font-bold px-3 flex-1 rounded-lg text-emerald-700 border-emerald-300 hover:bg-emerald-50 cursor-pointer flex items-center justify-center gap-1 touch-manipulation"
+                                >
+                                  <Check size={13} className="stroke-[2.5]" /> Verify
+                                </Button>
+                                <Button
+                                  variant="outline"
+                                  size="sm"
+                                  onClick={() => setFlaggingDocKey(docKey)}
+                                  className="min-h-[44px] sm:min-h-8 sm:h-8 text-xs font-bold px-3 flex-1 rounded-lg text-rose-700 border-rose-300 hover:bg-rose-50 cursor-pointer flex items-center justify-center gap-1 touch-manipulation"
+                                >
+                                  <AlertTriangle size={13} /> Flag Defective
+                                </Button>
+                              </div>
+                            )}
+                          </div>
+                        )}
                       </div>
                     );
                   })}
@@ -1348,16 +1572,48 @@ export default function AdminApplicationDetailPage() {
               </div>
 
               <div className="pt-3 border-t border-slate-100 flex items-baseline justify-between">
-                <span className="text-xs font-semibold text-slate-600">Total paid</span>
-                <span className="text-2xl font-black text-emerald-800 font-mono">
+                <span className="text-xs font-semibold text-slate-600">
+                  {application.status === "PAYMENT_PENDING" ? "Total payable" : "Total paid"}
+                </span>
+                <span
+                  className={`text-2xl font-black font-mono ${
+                    application.status === "PAYMENT_PENDING" ? "text-amber-700" : "text-emerald-800"
+                  }`}
+                >
                   ₹{(application.totalFee || 0).toLocaleString("en-IN")}
                 </span>
               </div>
 
-              <div className="bg-emerald-50 text-emerald-800 border border-emerald-200/80 rounded-lg py-2.5 px-3 text-xs font-bold flex items-center gap-2">
-                <CheckCircle2 size={16} className="text-emerald-700 shrink-0" />
-                <span>Confirmed via Razorpay</span>
-              </div>
+              {application.status === "PAYMENT_PENDING" ? (
+                <div className="bg-amber-50 text-amber-800 border border-amber-200/80 rounded-lg py-2.5 px-3 text-xs font-bold flex items-center gap-2">
+                  <AlertTriangle size={16} className="text-amber-700 shrink-0" />
+                  <span>Payment Pending (Unpaid)</span>
+                </div>
+              ) : (
+                <div className="bg-emerald-50 text-emerald-800 border border-emerald-200/80 rounded-lg py-2.5 px-3 text-xs font-bold flex items-center gap-2">
+                  <CheckCircle2 size={16} className="text-emerald-700 shrink-0" />
+                  <span>Confirmed via Razorpay</span>
+                </div>
+              )}
+
+              {application.status !== "PAYMENT_PENDING" && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  fullWidth
+                  onClick={() =>
+                    downloadFile(
+                      `/api/invoices/${encodeURIComponent(application.id)}`,
+                      `Invoice-${application.id}.pdf`,
+                    )
+                  }
+                  leftIcon={<Download size={14} />}
+                  className="text-xs font-bold border-slate-200 text-slate-700 hover:bg-slate-50 cursor-pointer min-h-[40px]"
+                >
+                  Download Tax Invoice (PDF)
+                </Button>
+              )}
             </CardContent>
           </Card>
 
@@ -1459,168 +1715,243 @@ export default function AdminApplicationDetailPage() {
       </div>
 
       {/* Document Inline Preview Modal */}
-      {previewDocument && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/70 p-4 backdrop-blur-sm">
-          <div className="flex max-h-[90vh] w-full max-w-4xl flex-col overflow-hidden rounded-lg border border-slate-700 bg-white shadow-2xl">
-            <div className="flex items-center justify-between border-b border-slate-200 px-5 py-4">
-              <div className="min-w-0">
-                <p className="text-xs font-bold text-primary capitalize">
-                  {previewDocument.docKey.replace(/_/g, " ")}
-                </p>
-                <h3 className="truncate text-base font-extrabold text-slate-900">
-                  {previewDocument.file.name}
-                </h3>
-              </div>
-              <button
-                type="button"
-                onClick={() => setPreviewDocument(null)}
-                className="rounded-lg p-2 text-slate-500 transition hover:bg-slate-100 hover:text-slate-900 cursor-pointer"
-                aria-label="Close document preview"
-              >
-                <X size={18} />
-              </button>
-            </div>
-            <div className="min-h-80 flex-1 bg-slate-950 p-3">
-              {previewDocument.file.url ? (
-                /\.(png|jpe?g|webp)$/i.test(previewDocument.file.name || "") ? (
-                  <img
-                    src={resolveDocumentViewUrl(previewDocument.file.url)}
-                    alt={previewDocument.file.name}
-                    className="size-full max-h-[65vh] object-contain"
-                  />
-                ) : (
-                  <object
-                    data={resolveDocumentViewUrl(previewDocument.file.url)}
-                    type="application/pdf"
-                    className="h-[65vh] w-full rounded"
-                  >
-                    <iframe
-                      src={resolveDocumentViewUrl(previewDocument.file.url)}
-                      title={`Preview of ${previewDocument.file.name}`}
-                      className="h-[65vh] w-full rounded border-0 bg-white"
-                    >
-                      <div className="flex h-full flex-col items-center justify-center gap-2 p-6 text-center text-slate-300">
-                        <FileText className="size-8 text-primary" />
-                        <p className="text-xs font-semibold">
-                          Inline preview not supported by your browser.
-                        </p>
-                        <a
-                          href={resolveDocumentViewUrl(previewDocument.file.url)}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="text-xs font-bold text-primary underline"
-                        >
-                          Open document in new tab
-                        </a>
-                      </div>
-                    </iframe>
-                  </object>
-                )
-              ) : (
-                <div className="flex h-80 flex-col items-center justify-center gap-2 text-slate-300">
-                  <FileText className="size-8" />
-                  <p className="text-xs font-semibold">
-                    This document does not have a preview URL.
-                  </p>
+      <DocumentPreviewModal
+        previewDocument={previewDocument}
+        docVerifications={docVerifications}
+        isLocked={isLocked}
+        resolveDocumentViewUrl={resolveDocumentViewUrl}
+        onClose={() => setPreviewDocument(null)}
+        onVerifyDoc={handleVerifyDoc}
+        onFlagDefective={(docKey) => setFlaggingDocKey(docKey)}
+        onResetDocVerification={handleResetDocVerification}
+      />
+
+      {/* Flag Defective Reason Selector Modal */}
+      {flaggingDocKey && (
+        <div className="fixed inset-0 z-[60] overflow-y-auto bg-slate-900/60 backdrop-blur-sm animate-fade-in">
+          <div className="flex min-h-full items-center justify-center p-2.5 sm:p-4 text-center">
+            <div className="relative w-full max-w-md bg-white rounded-lg shadow-2xl border border-slate-200 overflow-hidden p-4 sm:p-6 my-auto text-left flex flex-col max-h-[calc(100dvh-2rem)] sm:max-h-[calc(100dvh-3.5rem)]">
+              <div className="flex items-center justify-between border-b border-slate-100 pb-3 shrink-0">
+                <div className="flex items-center gap-2 min-w-0">
+                  <AlertTriangle className="size-5 text-rose-600 shrink-0" />
+                  <h3 className="font-extrabold text-sm text-slate-900 truncate">
+                    Flag '{flaggingDocKey}' as Defective
+                  </h3>
                 </div>
-              )}
-            </div>
-            <div className="flex items-center justify-between border-t border-slate-200 px-5 py-3">
-              <span className="text-[11px] text-slate-500">
-                Preview files carefully before approving.
-              </span>
-              {previewDocument.file.url && (
-                <a
-                  href={resolveDocumentViewUrl(previewDocument.file.url)}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="inline-flex items-center gap-1.5 text-xs font-bold text-primary hover:underline"
+                <button
+                  onClick={() => setFlaggingDocKey(null)}
+                  className="p-1 text-slate-500 hover:text-slate-800 rounded-lg cursor-pointer shrink-0 ml-2"
+                  aria-label="Close dialog"
                 >
-                  <ExternalLink size={14} /> Open full file
-                </a>
-              )}
+                  <X size={18} />
+                </button>
+              </div>
+
+              <div className="flex-1 overflow-y-auto min-h-0 overscroll-contain py-2.5 space-y-2.5 pr-0.5">
+                <label className="block text-xs font-bold text-slate-700">
+                  Select Defect / Rejection Reason:
+                </label>
+                {[
+                  "Image blurred or unreadable scan",
+                  "Name mismatch with applicant details",
+                  "Document incomplete (back side scan missing)",
+                  "Expired utility bill / lease agreement",
+                  "Invalid or missing signature",
+                  "Other",
+                ].map((reason) => (
+                  <label
+                    key={reason}
+                    className={`flex items-center gap-2.5 text-xs font-medium text-slate-800 cursor-pointer p-2.5 rounded-lg border transition-all ${
+                      selectedReason === reason
+                        ? "bg-rose-50 border-rose-300 ring-2 ring-rose-500/20 font-bold"
+                        : "bg-slate-50/70 border-slate-200 hover:bg-slate-100"
+                    }`}
+                  >
+                    <input
+                      type="radio"
+                      name="defectReason"
+                      checked={selectedReason === reason}
+                      onChange={() => setSelectedReason(reason)}
+                      className="accent-primary focus:ring-primary"
+                    />
+                    <span>{reason}</span>
+                  </label>
+                ))}
+
+                {selectedReason === "Other" && (
+                  <Input
+                    value={customReason}
+                    onChange={(e) => setCustomReason(e.target.value)}
+                    placeholder="Type specific defect reason for client..."
+                    className="text-xs py-2 px-3 mt-2"
+                  />
+                )}
+              </div>
+
+              <div className="pt-3 border-t border-slate-100 flex items-center justify-end gap-2 shrink-0">
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setFlaggingDocKey(null)}
+                  className="text-xs font-bold cursor-pointer"
+                >
+                  Cancel
+                </Button>
+                <Button
+                  variant="primary"
+                  size="sm"
+                  onClick={handleConfirmFlagDefective}
+                  className="text-xs font-bold bg-rose-600 hover:bg-rose-700 text-white cursor-pointer"
+                >
+                  Flag File & Pre-fill Message
+                </Button>
+              </div>
             </div>
           </div>
         </div>
       )}
 
-      {/* Flag Defective Reason Selector Modal */}
-      {flaggingDocKey && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm animate-fade-in">
-          <div className="relative w-full max-w-md bg-white rounded-lg shadow-2xl border border-slate-200 overflow-hidden p-6 space-y-4">
-            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
-              <div className="flex items-center gap-2">
-                <AlertTriangle className="size-5 text-rose-600 shrink-0" />
-                <h3 className="font-extrabold text-sm text-slate-900">
-                  Flag '{flaggingDocKey}' as Defective
-                </h3>
-              </div>
-              <button
-                onClick={() => setFlaggingDocKey(null)}
-                className="p-1 text-slate-500 hover:text-slate-800 rounded-lg cursor-pointer"
-              >
-                <X size={18} />
-              </button>
-            </div>
-
-            <div className="space-y-2.5">
-              <label className="block text-xs font-bold text-slate-700">
-                Select Defect / Rejection Reason:
-              </label>
-              {[
-                "Image blurred or unreadable scan",
-                "Name mismatch with applicant details",
-                "Document incomplete (back side scan missing)",
-                "Expired utility bill / lease agreement",
-                "Invalid or missing signature",
-                "Other",
-              ].map((reason) => (
-                <label
-                  key={reason}
-                  className={`flex items-center gap-2.5 text-xs font-medium text-slate-800 cursor-pointer p-2.5 rounded-lg border transition-all ${
-                    selectedReason === reason
-                      ? "bg-rose-50 border-rose-300 ring-2 ring-rose-500/20 font-bold"
-                      : "bg-slate-50/70 border-slate-200 hover:bg-slate-100"
-                  }`}
+      {/* Message the Customer Modal Popup */}
+      {isMessageModalOpen && (
+        <div
+          className="fixed inset-0 z-[70] overflow-y-auto bg-slate-900/60 backdrop-blur-sm animate-fade-in p-3 sm:p-4 md:p-6"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setIsMessageModalOpen(false);
+          }}
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="message-customer-modal-title"
+        >
+          <div className="flex min-h-full items-center justify-center text-center">
+            <div className="relative w-full max-w-lg bg-white rounded-2xl shadow-2xl border border-slate-200 overflow-hidden my-auto flex flex-col text-left max-h-[calc(100dvh-2rem)] sm:max-h-[calc(100dvh-3.5rem)]">
+              {/* Modal Header */}
+              <div className="px-5 sm:px-6 py-4 border-b border-slate-100 flex items-start justify-between gap-3 shrink-0 bg-slate-50/60">
+                <div className="min-w-0 space-y-0.5">
+                  <div className="flex items-center gap-2">
+                    <div className="size-8 rounded-lg bg-primary/10 text-primary flex items-center justify-center shrink-0">
+                      <MessageSquare size={16} />
+                    </div>
+                    <h3
+                      id="message-customer-modal-title"
+                      className="text-base font-bold text-slate-900"
+                    >
+                      Message the customer
+                    </h3>
+                  </div>
+                  <p className="text-xs text-slate-500 pl-10">
+                    Ask for a document or a correction. The customer sees it in their
+                    workspace.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setIsMessageModalOpen(false)}
+                  className="p-1.5 text-slate-400 hover:text-slate-700 hover:bg-slate-100 rounded-lg cursor-pointer transition-colors shrink-0"
+                  aria-label="Close dialog"
                 >
-                  <input
-                    type="radio"
-                    name="defectReason"
-                    checked={selectedReason === reason}
-                    onChange={() => setSelectedReason(reason)}
-                    className="accent-primary focus:ring-primary"
+                  <X size={18} />
+                </button>
+              </div>
+
+              {/* Modal Body */}
+              <div className="p-5 sm:p-6 space-y-4 flex-1 overflow-y-auto min-h-0 overscroll-contain">
+                {/* Quick Templates */}
+                <div className="space-y-2">
+                  <span className="text-xs text-slate-500 font-semibold block">
+                    Quick templates
+                  </span>
+                  <div className="flex items-center gap-2 flex-wrap text-xs">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        applyTemplate(
+                          "Please upload the required verification documents in your workspace so we can proceed with your application.",
+                        )
+                      }
+                      className="px-3 py-1.5 rounded-full border border-slate-300 text-slate-700 hover:border-primary hover:text-primary hover:bg-primary/5 font-semibold cursor-pointer transition-colors"
+                    >
+                      Request documents
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        applyTemplate(
+                          "Some submitted details require correction. Please review your form information and update accordingly.",
+                        )
+                      }
+                      className="px-3 py-1.5 rounded-full border border-slate-300 text-slate-700 hover:border-primary hover:text-primary hover:bg-primary/5 font-semibold cursor-pointer transition-colors"
+                    >
+                      Correct details
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        applyTemplate(
+                          "We need additional clarification regarding your filing before we can submit it to the government portal.",
+                        )
+                      }
+                      className="px-3 py-1.5 rounded-full border border-slate-300 text-slate-700 hover:border-primary hover:text-primary hover:bg-primary/5 font-semibold cursor-pointer transition-colors"
+                    >
+                      Need clarification
+                    </button>
+                  </div>
+                </div>
+
+                {/* Textarea */}
+                <div className="space-y-1.5">
+                  <label
+                    htmlFor="admin-customer-query-textarea"
+                    className="block text-xs font-bold text-slate-700"
+                  >
+                    Your message
+                  </label>
+                  <textarea
+                    id="admin-customer-query-textarea"
+                    ref={messageInputRef}
+                    rows={5}
+                    maxLength={1000}
+                    value={queryText}
+                    onChange={(e) => setQueryText(e.target.value)}
+                    placeholder="Write a message for the customer..."
+                    className="w-full text-xs p-3.5 rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary bg-white leading-relaxed resize-y min-h-[120px]"
+                    autoFocus
                   />
-                  <span>{reason}</span>
-                </label>
-              ))}
+                  <div className="flex justify-end text-[11px] text-slate-400 font-mono">
+                    {queryText.length} / 1000
+                  </div>
+                </div>
+              </div>
 
-              {selectedReason === "Other" && (
-                <Input
-                  value={customReason}
-                  onChange={(e) => setCustomReason(e.target.value)}
-                  placeholder="Type specific defect reason for client..."
-                  className="text-xs py-2 px-3 mt-2"
-                />
-              )}
-            </div>
-
-            <div className="pt-3 border-t border-slate-100 flex items-center justify-end gap-2">
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() => setFlaggingDocKey(null)}
-                className="text-xs font-bold cursor-pointer"
-              >
-                Cancel
-              </Button>
-              <Button
-                variant="primary"
-                size="sm"
-                onClick={handleConfirmFlagDefective}
-                className="text-xs font-bold bg-rose-600 hover:bg-rose-700 text-white cursor-pointer"
-              >
-                Flag File & Pre-fill Message
-              </Button>
+              {/* Modal Footer */}
+              <div className="px-5 sm:px-6 py-3.5 bg-slate-50 border-t border-slate-100 flex items-center justify-end gap-2.5 shrink-0">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setIsMessageModalOpen(false)}
+                  className="text-xs font-bold px-4 h-9 cursor-pointer"
+                >
+                  Cancel
+                </Button>
+                <Button
+                  type="button"
+                  variant="primary"
+                  size="sm"
+                  onClick={handleRaiseQuery}
+                  disabled={isSendingQuery || !queryText.trim()}
+                  className="bg-primary hover:bg-[#155351] text-white font-bold text-xs px-5 h-9 rounded-lg flex items-center gap-2 cursor-pointer shadow-xs disabled:opacity-50 disabled:cursor-not-allowed"
+                >
+                  {isSendingQuery ? (
+                    <>
+                      <Loader2 size={14} className="animate-spin" /> Sending...
+                    </>
+                  ) : (
+                    <>
+                      <Send size={14} /> Send to customer
+                    </>
+                  )}
+                </Button>
+              </div>
             </div>
           </div>
         </div>

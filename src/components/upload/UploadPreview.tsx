@@ -77,20 +77,22 @@ export default function UploadPreview({
                 onView();
               }
             }}
-            className="text-slate-500 hover:text-primary hover:bg-primary/5 rounded-lg p-1.5 transition-colors cursor-pointer"
+            className="text-slate-500 hover:text-primary hover:bg-primary-light min-h-[36px] min-w-[36px] flex items-center justify-center rounded-lg p-2 transition-colors cursor-pointer touch-manipulation"
             title="Preview document"
+            aria-label={`Preview ${file.name}`}
           >
-            <Eye size={15} />
+            <Eye size={16} />
           </a>
         )}
         {!disabled && onRemove && (
           <button
             type="button"
             onClick={onRemove}
-            className="text-slate-500 hover:text-red-600 hover:bg-slate-100 rounded-lg p-1.5 transition-colors cursor-pointer"
+            className="text-slate-500 hover:text-red-600 hover:bg-red-50 min-h-[36px] min-w-[36px] flex items-center justify-center rounded-lg p-2 transition-colors cursor-pointer touch-manipulation"
             title="Remove document"
+            aria-label={`Remove ${file.name}`}
           >
-            <Trash2 size={15} />
+            <Trash2 size={16} />
           </button>
         )}
       </div>

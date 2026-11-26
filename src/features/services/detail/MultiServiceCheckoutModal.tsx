@@ -5,7 +5,7 @@ import Button from "@/components/common/Button";
 import FormGroup from "@/components/forms/FormGroup";
 import Input from "@/components/forms/Input";
 import { Service } from "@/types/services";
-import { ShieldCheck, Trash2, Lock, AlertCircle, Loader2 } from "lucide-react";
+import { ShieldCheck, Trash2, Lock, AlertCircle, Loader2, Tag, Check, X } from "lucide-react";
 import { notify } from "@/lib/notify";
 import { saveApplication } from "@/lib/applications";
 import { useRouter } from "next/navigation";
@@ -47,6 +47,15 @@ export default function MultiServiceCheckoutModal({
   const [businessAddress, setBusinessAddress] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [lastError, setLastError] = useState<string | null>(null);
+  const [promoInput, setPromoInput] = useState("");
+  const [isValidatingPromo, setIsValidatingPromo] = useState(false);
+  const [promoError, setPromoError] = useState<string | null>(null);
+  const [appliedCoupon, setAppliedCoupon] = useState<{
+    code: string;
+    discountType: "FLAT" | "PERCENTAGE";
+    discountValue: number;
+    discountAmount: number;
+  } | null>(null);
 
   if (isAdmin) {
     return (
@@ -87,7 +96,60 @@ export default function MultiServiceCheckoutModal({
     );
   }
 
-  const totalFee = servicesList.reduce((sum, s) => sum + s.price, 0);
+  const subtotalFee = servicesList.reduce((sum, s) => sum + s.price, 0);
+  const discountAmount = appliedCoupon ? appliedCoupon.discountAmount : 0;
+  const totalFee =
+    servicesList.length === 0 ? 0 : Math.max(1, subtotalFee - discountAmount);
+
+  const validateAndApplyPromo = async (codeToApply: string, targetServices: Service[]) => {
+    const trimmed = codeToApply.trim().toUpperCase();
+    if (!trimmed) {
+      setPromoError("Enter a promo code to apply.");
+      return;
+    }
+
+    const orderTotal = targetServices.reduce((sum, s) => sum + s.price, 0);
+    setIsValidatingPromo(true);
+    setPromoError(null);
+
+    try {
+      const res = await fetch("/api/coupons/validate", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          code: trimmed,
+          orderTotal,
+          serviceSlugs: targetServices.map((s) => s.slug),
+        }),
+      });
+      const data = await res.json();
+
+      if (!res.ok || !data.valid) {
+        setAppliedCoupon(null);
+        setPromoError(data.error || "Invalid or inapplicable coupon code.");
+        return;
+      }
+
+      setAppliedCoupon({
+        code: data.code,
+        discountType: data.discountType,
+        discountValue: data.discountValue,
+        discountAmount: data.discountAmount,
+      });
+      setPromoInput(data.code);
+      notify.success(`Coupon ${data.code} applied! Saved ₹${data.discountAmount.toLocaleString("en-IN")}.`);
+    } catch {
+      setPromoError("Unable to validate coupon right now.");
+    } finally {
+      setIsValidatingPromo(false);
+    }
+  };
+
+  const handleRemovePromo = () => {
+    setAppliedCoupon(null);
+    setPromoInput("");
+    setPromoError(null);
+  };
 
   const handleRemoveItem = (slugOrId: string) => {
     const updated = servicesList.filter((s) => s.slug !== slugOrId && s.id !== slugOrId);
@@ -97,6 +159,10 @@ export default function MultiServiceCheckoutModal({
     }
     if (updated.length === 0) {
       onCancel();
+      return;
+    }
+    if (appliedCoupon) {
+      validateAndApplyPromo(appliedCoupon.code, updated);
     }
   };
 
@@ -148,6 +214,8 @@ export default function MultiServiceCheckoutModal({
         body: JSON.stringify({
           amount: totalFee * 100, // in paise
           currency: "INR",
+          couponCode: appliedCoupon?.code || undefined,
+          serviceSlugs: servicesList.map((s) => s.slug),
           notes: {
             batchCount: String(servicesList.length),
             services: servicesList.map((s) => s.slug).join(", "),
@@ -196,7 +264,7 @@ export default function MultiServiceCheckoutModal({
           });
 
           try {
-            // Save Applications in DB with explicit logged in user ID and email
+            // Save Applications as PAYMENT_PENDING; /api/verify-payment promotes to PAYMENT_CONFIRMED after HMAC check
             const appPromises = servicesList.map((service, idx) => {
               return saveApplication({
                 id: appIds[idx],
@@ -204,7 +272,7 @@ export default function MultiServiceCheckoutModal({
                 userEmail: loggedInUserEmail,
                 serviceSlug: service.slug,
                 serviceTitle: service.title,
-                status: "PAYMENT_CONFIRMED",
+                status: "PAYMENT_PENDING",
                 customerName: contactName,
                 customerPhone: contactPhone,
                 address: businessAddress,
@@ -219,7 +287,7 @@ export default function MultiServiceCheckoutModal({
             await Promise.all(appPromises);
 
             // Verify Signature via /api/verify-payment
-            await fetch("/api/verify-payment", {
+            const verifyRes = await fetch("/api/verify-payment", {
               method: "POST",
               headers: { "Content-Type": "application/json" },
               body: JSON.stringify({
@@ -228,9 +296,16 @@ export default function MultiServiceCheckoutModal({
                 razorpay_signature: response.razorpay_signature,
                 applicationIds: appIds,
                 amount: totalFee,
+                couponCode: appliedCoupon?.code || null,
+                discountAmount,
                 userId: loggedInUserId || null,
               }),
             });
+
+            if (!verifyRes.ok) {
+              const verifyErr = await verifyRes.json().catch(() => ({}));
+              throw new Error(verifyErr.error || "Payment signature verification failed.");
+            }
 
             notify.success({
               title: "Payment Confirmed! 🎉",
@@ -368,11 +443,81 @@ export default function MultiServiceCheckoutModal({
           ))}
         </div>
 
-        <div className="pt-2.5 border-t border-slate-200/80 flex items-baseline justify-between">
-          <span className="text-xs font-semibold text-slate-700">Total Payable</span>
-          <span className="text-base font-bold text-slate-900">
-            ₹{totalFee.toLocaleString("en-IN")}
-          </span>
+        {/* Promo Code Input */}
+        <div className="pt-2 border-t border-slate-200/80 space-y-2">
+          {appliedCoupon ? (
+            <div className="flex items-center justify-between gap-2 rounded-lg bg-emerald-50 border border-emerald-200 px-3 py-2 text-xs">
+              <div className="flex items-center gap-2 min-w-0">
+                <Check className="size-3.5 text-emerald-700 shrink-0 stroke-[2.5]" />
+                <span className="font-mono font-bold text-emerald-900 truncate">
+                  {appliedCoupon.code}
+                </span>
+                <span className="text-emerald-700">
+                  (-₹{appliedCoupon.discountAmount.toLocaleString("en-IN")})
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={handleRemovePromo}
+                className="text-emerald-700 hover:text-emerald-950 p-0.5 rounded cursor-pointer shrink-0"
+                aria-label="Remove promo code"
+              >
+                <X className="size-3.5" />
+              </button>
+            </div>
+          ) : (
+            <div className="space-y-1.5">
+              <div className="flex items-center gap-2">
+                <div className="relative flex-1">
+                  <Tag className="size-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <input
+                    type="text"
+                    value={promoInput}
+                    onChange={(e) => {
+                      setPromoInput(e.target.value.toUpperCase());
+                      if (promoError) setPromoError(null);
+                    }}
+                    placeholder="Have a promo code?"
+                    className="w-full h-9 pl-8 pr-3 rounded-lg border border-slate-200 bg-white text-xs font-mono uppercase text-slate-900 placeholder:font-sans placeholder:normal-case placeholder:text-slate-400 focus:border-primary focus:outline-none"
+                  />
+                </div>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  disabled={isValidatingPromo || !promoInput.trim()}
+                  onClick={() => validateAndApplyPromo(promoInput, servicesList)}
+                  className="h-9 px-3.5 text-xs font-bold shrink-0 cursor-pointer"
+                >
+                  {isValidatingPromo ? <Loader2 className="size-3.5 animate-spin" /> : "Apply"}
+                </Button>
+              </div>
+              {promoError && (
+                <p className="text-[11px] font-medium text-rose-600">{promoError}</p>
+              )}
+            </div>
+          )}
+        </div>
+
+        <div className="pt-2.5 border-t border-slate-200/80 space-y-1.5">
+          {appliedCoupon && (
+            <>
+              <div className="flex items-center justify-between text-xs text-slate-500">
+                <span>Subtotal</span>
+                <span>₹{subtotalFee.toLocaleString("en-IN")}</span>
+              </div>
+              <div className="flex items-center justify-between text-xs font-medium text-emerald-700">
+                <span>Promo Discount ({appliedCoupon.code})</span>
+                <span>-₹{discountAmount.toLocaleString("en-IN")}</span>
+              </div>
+            </>
+          )}
+          <div className="flex items-baseline justify-between">
+            <span className="text-xs font-semibold text-slate-700">Total Payable</span>
+            <span className="text-base font-bold text-slate-900">
+              ₹{totalFee.toLocaleString("en-IN")}
+            </span>
+          </div>
         </div>
       </div>
 
@@ -388,6 +533,7 @@ export default function MultiServiceCheckoutModal({
               value={contactName}
               onChange={(e) => setContactName(e.target.value)}
               placeholder="Enter full name"
+              autoComplete="name"
               required
             />
           </FormGroup>
@@ -395,9 +541,11 @@ export default function MultiServiceCheckoutModal({
           <FormGroup label="Contact Number" required>
             <Input
               type="tel"
+              inputMode="tel"
+              autoComplete="tel"
               value={contactPhone}
               onChange={(e) => setContactPhone(e.target.value)}
-              placeholder=" Enter mobile"
+              placeholder="Enter 10-digit mobile"
               required
             />
           </FormGroup>
@@ -408,6 +556,7 @@ export default function MultiServiceCheckoutModal({
             value={businessAddress}
             onChange={(e) => setBusinessAddress(e.target.value)}
             placeholder="Street, city, state, PIN code"
+            autoComplete="street-address"
           />
         </FormGroup>
       </div>
@@ -419,14 +568,14 @@ export default function MultiServiceCheckoutModal({
       </div>
 
       {/* Action Footer */}
-      <div className="flex flex-col-reverse sm:flex-row sm:items-center sm:justify-end gap-2.5 pt-3 border-t border-slate-100">
+      <div className="flex items-center justify-end gap-2.5 pt-3 border-t border-slate-100">
         <Button
           type="button"
           size="sm"
           variant="outline"
           onClick={onCancel}
           disabled={isSubmitting}
-          className="w-full sm:w-auto"
+          className="text-xs font-bold min-h-[42px] px-3.5 sm:px-4 touch-manipulation shrink-0"
         >
           Cancel
         </Button>
@@ -436,19 +585,19 @@ export default function MultiServiceCheckoutModal({
           type="submit"
           variant="primary"
           disabled={isSubmitting || servicesList.length === 0}
-          className="flex items-center justify-center gap-2 cursor-pointer w-full sm:w-auto min-w-[130px]"
+          className="flex-1 sm:flex-initial flex items-center justify-center gap-1.5 cursor-pointer text-xs font-bold min-h-[42px] px-4 touch-manipulation"
         >
           {isSubmitting ? (
             <>
-              <Loader2 className="size-4 animate-spin" />
+              <Loader2 className="size-4 animate-spin shrink-0" />
               <span>Connecting...</span>
             </>
           ) : (
             <>
-              <ShieldCheck className="size-4" />
+              <ShieldCheck className="size-4 shrink-0" />
               <span>
                 {lastError
-                  ? `Retry Payment (₹${totalFee.toLocaleString("en-IN")})`
+                  ? `Retry (₹${totalFee.toLocaleString("en-IN")})`
                   : `Pay ₹${totalFee.toLocaleString("en-IN")}`}
               </span>
             </>

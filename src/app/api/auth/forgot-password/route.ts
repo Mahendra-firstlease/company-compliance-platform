@@ -5,9 +5,45 @@ import { sendPasswordResetEmail } from "@/lib/emailService";
 import { checkRateLimit, RATE_LIMIT_CONFIGS } from "@/lib/rate-limit";
 import siteConfig from "@/config/site";
 
+function getResetBaseUrl(request: Request): string {
+  // 1. Check forwarded host & proto from reverse proxy (Cloudflare, Nginx, ALB)
+  const forwardedHost = request.headers.get("x-forwarded-host")?.split(",")[0].trim();
+  const forwardedProto = request.headers.get("x-forwarded-proto") || "https";
+  if (forwardedHost && !forwardedHost.includes("localhost")) {
+    return `${forwardedProto}://${forwardedHost}`;
+  }
+
+  // 2. Check standard Host header
+  const host = request.headers.get("host");
+  if (host && !host.includes("localhost")) {
+    const proto = request.headers.get("x-forwarded-proto") || "https";
+    return `${proto}://${host}`;
+  }
+
+  // 3. Check Origin header
+  const originHeader = request.headers.get("origin");
+  if (originHeader && !originHeader.includes("localhost")) {
+    return originHeader.replace(/\/+$/, "");
+  }
+
+  // 4. Check explicit environment URL
+  const envUrl = process.env.NEXT_PUBLIC_SITE_URL || process.env.NEXT_AUTH_URL;
+  if (envUrl && !envUrl.includes("localhost")) {
+    return envUrl.replace(/\/+$/, "");
+  }
+
+  // 5. In production, never return localhost under any circumstance
+  if (process.env.NODE_ENV === "production") {
+    return "https://complianceportalindia.com";
+  }
+
+  // 6. In local development, use origin header or siteConfig or localhost:3000
+  return originHeader?.replace(/\/+$/, "") || siteConfig.url || "http://localhost:3000";
+}
+
 export async function POST(request: Request) {
   try {
-    const ip = request.headers.get("x-forwarded-for")?.split(",")[0] || "127.0.0.1";
+    const ip = request.headers.get("x-forwarded-for")?.split(",")[0].trim() || "127.0.0.1";
     const rateLimit = checkRateLimit(`forgot_pw:${ip}`, RATE_LIMIT_CONFIGS.auth);
 
     if (!rateLimit.success) {
@@ -51,35 +87,24 @@ export async function POST(request: Request) {
         },
       });
 
-      // 4. Construct reset link URL using trusted application domain to prevent host poisoning
-      const configuredBase =
-        process.env.NEXT_AUTH_URL ||
-        process.env.NEXTAUTH_URL ||
-        siteConfig.url ||
-        "http://localhost:3000";
-
-      let baseDomain = configuredBase.replace(/\/+$/, "");
-      const originHeader = request.headers.get("origin");
-      if (process.env.NODE_ENV === "development" && originHeader) {
-        try {
-          const originUrl = new URL(originHeader);
-          if (originUrl.hostname === "localhost" || originUrl.hostname === "127.0.0.1") {
-            baseDomain = originHeader.replace(/\/+$/, "");
-          }
-        } catch {
-          // keep configuredBase
-        }
-      }
+      // 4. Construct reset link URL using canonical domain
+      const baseDomain = getResetBaseUrl(request);
       const resetUrl = `${baseDomain}/reset-password?token=${token}`;
 
-      // 5. Send automated React Email asynchronously
-      sendPasswordResetEmail({
-        to: cleanEmail,
-        userName: user.name || "Valued Business Client",
-        resetUrl,
-      }).catch((err) =>
-        console.error("[ForgotPassword] Error sending password reset email:", err)
-      );
+      // 5. Send automated React Email (awaited to ensure delivery in serverless environments)
+      try {
+        const emailResult = await sendPasswordResetEmail({
+          to: cleanEmail,
+          userName: user.name || "Valued Business Client",
+          resetUrl,
+        });
+
+        if (!emailResult?.success) {
+          console.error("[ForgotPassword] Email delivery failed:", emailResult);
+        }
+      } catch (emailErr) {
+        console.error("[ForgotPassword] Error sending password reset email:", emailErr);
+      }
     }
 
     // Always return success to prevent email enumeration

@@ -32,44 +32,23 @@ export async function PUT(request: Request, { params }: RouteParams) {
       );
     }
 
-    if ((prisma as any).teamMember) {
-      const updated = await (prisma as any).teamMember.update({
-        where: { id },
-        data: {
-          ...(name && { name: name.trim() }),
-          ...(role && { role: role.trim() }),
-          ...(email && { email: email.trim().toLowerCase() }),
-          ...(phone && { phone: phone.trim() }),
-          ...(specialization && { specialization: specialization.trim() }),
-          ...(status && { status }),
-          ...(activeCases !== undefined && { activeCases: Number(activeCases) }),
-          ...(completedCases !== undefined && { completedCases: Number(completedCases) }),
-          ...(slaRate && { slaRate }),
-        },
-      });
-
-      return NextResponse.json(
-        { success: true, message: "Team member updated successfully!", member: updated },
-        { status: 200 }
-      );
-    }
-
-    // Fallback Raw SQL execution for Windows DLL lock
-    const now = new Date();
-    await prisma.$executeRaw`
-      UPDATE TeamMember
-      SET name = COALESCE(${name || null}, name),
-          role = COALESCE(${role || null}, role),
-          email = COALESCE(${email ? email.toLowerCase() : null}, email),
-          phone = COALESCE(${phone || null}, phone),
-          specialization = COALESCE(${specialization || null}, specialization),
-          status = COALESCE(${status || null}, status),
-          updatedAt = ${now}
-      WHERE id = ${id}
-    `;
+    const updated = await prisma.teamMember.update({
+      where: { id },
+      data: {
+        ...(name && { name: name.trim() }),
+        ...(role && { role: role.trim() }),
+        ...(email && { email: email.trim().toLowerCase() }),
+        ...(phone && { phone: phone.trim() }),
+        ...(specialization && { specialization: specialization.trim() }),
+        ...(status && { status }),
+        ...(activeCases !== undefined && { activeCases: Number(activeCases) }),
+        ...(completedCases !== undefined && { completedCases: Number(completedCases) }),
+        ...(slaRate && { slaRate }),
+      },
+    });
 
     return NextResponse.json(
-      { success: true, message: "Team member updated successfully!" },
+      { success: true, message: "Team member updated successfully!", member: updated },
       { status: 200 }
     );
   } catch (error: any) {
@@ -96,13 +75,9 @@ export async function DELETE(_request: Request, { params }: RouteParams) {
       );
     }
 
-    if ((prisma as any).teamMember) {
-      await (prisma as any).teamMember.delete({
-        where: { id },
-      });
-    } else {
-      await prisma.$executeRaw`DELETE FROM TeamMember WHERE id = ${id}`;
-    }
+    await prisma.teamMember.delete({
+      where: { id },
+    });
 
     return NextResponse.json(
       { success: true, message: "Team member removed successfully." },

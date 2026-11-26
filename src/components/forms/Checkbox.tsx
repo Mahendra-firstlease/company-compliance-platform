@@ -25,7 +25,7 @@ export default function Checkbox({
           checked={checked}
           onChange={(e) => onChange?.(e.target.checked)}
           disabled={disabled}
-          className="size-4 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500 cursor-pointer"
+          className="size-4 rounded border-slate-300 text-primary focus:ring-primary focus:ring-offset-1 cursor-pointer transition-colors"
         />
         <span>{label}</span>
       </label>

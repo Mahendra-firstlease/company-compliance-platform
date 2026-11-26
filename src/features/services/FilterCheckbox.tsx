@@ -14,16 +14,15 @@ export default function FilterCheckbox({
   onChange,
 }: Props) {
   return (
-    <label className="flex cursor-pointer items-center gap-3">
+    <label className="flex cursor-pointer items-center gap-2.5 text-xs font-medium text-slate-600 hover:text-slate-900 select-none py-1 group">
       <input
         type="checkbox"
         checked={checked}
         onChange={onChange}
-        className="h-4 w-4 rounded border-gray-300 focus:ring-primary"
-        style={{ accentColor: "var(--primary)" }}
+        className="size-4 rounded border-slate-300 text-primary focus:ring-primary/20 cursor-pointer accent-primary"
       />
 
-      <span className="text-sm text-gray-700">
+      <span className="group-hover:text-primary transition-colors">
         {option.label}
       </span>
     </label>

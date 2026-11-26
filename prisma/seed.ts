@@ -124,6 +124,21 @@ async function main() {
     console.log(`  └─ Synced service [${seededCount}/${services.length}]: ${s.title} (${s.slug})`);
   }
 
+  const starterCoupons = [
+    { code: "STARTUP1000", discountType: "FLAT", discountValue: 1000, minOrderValue: 2999, status: "ACTIVE" },
+    { code: "COMPLIANCE20", discountType: "PERCENTAGE", discountValue: 20, minOrderValue: 4999, status: "ACTIVE" },
+    { code: "COMPLIANCE500", discountType: "FLAT", discountValue: 500, minOrderValue: 1499, status: "ACTIVE" },
+    { code: "FESTIVE15", discountType: "PERCENTAGE", discountValue: 15, minOrderValue: 1999, status: "EXPIRED" },
+  ];
+
+  for (const coupon of starterCoupons) {
+    await prisma.coupon.upsert({
+      where: { code: coupon.code },
+      update: {},
+      create: coupon,
+    });
+  }
+
   console.log(`\n🎉 Database seed completed successfully! Total services synced: ${seededCount}`);
 }
 

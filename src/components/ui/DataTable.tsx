@@ -121,9 +121,9 @@ export default function DataTable<T>({
   const totalPages = table.getPageCount();
 
   return (
-    <div className="space-y-3 w-full">
-      {/* 1. Top Toolbar (Search & Pagination Controls) */}
-      <div className="flex flex-col gap-3 bg-white p-3 rounded-lg border border-slate-200/80 shadow-2xs lg:flex-row lg:items-center lg:justify-between">
+    <div className="w-full bg-white border border-slate-200/80 rounded-lg shadow-2xs overflow-hidden">
+      {/* 1. Unified Top Toolbar (Search & Pagination Controls) */}
+      <div className="flex flex-col gap-3 p-3 sm:p-4 border-b border-slate-100 bg-slate-50/40 lg:flex-row lg:items-center lg:justify-between">
         <div className="w-full lg:max-w-sm">
           <SearchBar
             value={searchQuery}
@@ -143,9 +143,9 @@ export default function DataTable<T>({
       </div>
 
       {/* 2. Shadcn-Styled Datatable Frame */}
-      <div className="bg-white border border-slate-200/80 rounded-lg shadow-2xs overflow-hidden">
+      <div>
         {/* Desktop Table View (sm+) */}
-        <div className="hidden sm:block overflow-x-auto w-full scrollbar-thin scrollbar-thumb-slate-200">
+        <div className="hidden sm:block w-full">
           <Table>
             <TableHeader>
               {table.getHeaderGroups().map((headerGroup: any) => (
@@ -176,9 +176,9 @@ export default function DataTable<T>({
                           {canSort && (
                             <span className="shrink-0 text-slate-400">
                               {isSorted === "asc" ? (
-                                <ArrowUp className="size-3 text-indigo-600 font-bold" />
+                                <ArrowUp className="size-3 text-primary font-bold" />
                               ) : isSorted === "desc" ? (
-                                <ArrowDown className="size-3 text-indigo-600 font-bold" />
+                                <ArrowDown className="size-3 text-primary font-bold" />
                               ) : (
                                 <ArrowUpDown className="size-3 opacity-50 hover:opacity-100" />
                               )}
@@ -200,7 +200,7 @@ export default function DataTable<T>({
                   return (
                     <TableRow
                       key={row.id}
-                      className={cn(onRowClick && "cursor-pointer hover:bg-indigo-50/20")}
+                      className={cn(onRowClick && "cursor-pointer hover:bg-primary-light/30")}
                       data-state={isSelected ? "selected" : undefined}
                       onClick={() => onRowClick && onRowClick(row.original)}
                     >

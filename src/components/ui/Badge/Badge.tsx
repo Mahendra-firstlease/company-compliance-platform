@@ -7,6 +7,13 @@ const badgeVariants = cva(
   {
     variants: {
       variant: {
+        primary: "bg-primary-light text-primary ring-1 ring-inset ring-primary/20",
+        secondary: "bg-amber-50 text-amber-800 ring-1 ring-inset ring-amber-200",
+        success: "bg-emerald-50 text-emerald-700 ring-1 ring-inset ring-emerald-200",
+        warning: "bg-amber-50 text-amber-800 ring-1 ring-inset ring-amber-200",
+        error: "bg-rose-50 text-rose-700 ring-1 ring-inset ring-rose-200",
+        info: "bg-blue-50 text-blue-700 ring-1 ring-inset ring-blue-200",
+        slate: "bg-slate-100 text-slate-700 ring-1 ring-inset ring-slate-200",
         gray: "bg-slate-100 text-slate-700 ring-1 ring-inset ring-slate-200",
         red: "bg-rose-50 text-rose-700 ring-1 ring-inset ring-rose-200",
         yellow: "bg-amber-50 text-amber-800 ring-1 ring-inset ring-amber-200",

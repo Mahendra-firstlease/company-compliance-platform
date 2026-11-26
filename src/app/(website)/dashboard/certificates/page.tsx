@@ -54,7 +54,7 @@ export default function CertificatesPage() {
                   </div>
 
                   <div className="flex items-center gap-2 shrink-0">
-                    <Link href={`/applications/${cert.serviceSlug}`}>
+                    <Link href={`/applications/${cert.serviceSlug}?id=${encodeURIComponent(cert.applicationId)}`}>
                       <Button
                         size="sm"
                         variant="outline"

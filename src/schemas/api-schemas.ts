@@ -10,6 +10,8 @@ export const createOrderSchema = z.object({
     .positive("Amount must be greater than zero.")
     .max(100000000, "Amount exceeds maximum transaction threshold."), // 10 Lakhs max in paise
   currency: z.string().default("INR"),
+  couponCode: z.string().trim().max(50).optional(),
+  serviceSlugs: z.array(z.string().min(1)).optional(),
   notes: z.record(z.string(), z.any()).optional(),
 });
 
@@ -30,6 +32,8 @@ export const verifyPaymentSchema = z.object({
     .array(z.string().min(1))
     .min(1, "At least one application ID is required."),
   amount: z.number().nonnegative().optional(),
+  couponCode: z.string().trim().max(50).nullable().optional(),
+  discountAmount: z.number().nonnegative().optional(),
   userId: z.string().nullable().optional(),
 });
 

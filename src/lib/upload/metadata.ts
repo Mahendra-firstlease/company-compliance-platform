@@ -15,7 +15,7 @@ export function validateUploadMetadata(
   options: UploadMetadataOptions = {}
 ): { isValid: boolean; error?: string } {
   const allowedExtensions = options.allowedExtensions || ["pdf", "png", "jpg", "jpeg", "webp"];
-  const maxSizeMb = options.maxSizeMb ?? 5;
+  const maxSizeMb = options.maxSizeMb ?? 10;
 
   const maxBytes = maxSizeMb * 1024 * 1024;
   if (fileSize > maxBytes) {

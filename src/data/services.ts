@@ -332,7 +332,7 @@ export const services: Service[] = [
   {
     id: "svc-trademark-ip-india",
     slug: "trademark-registration",
-    title: "Trademark Registration (IP India)",
+    title: "Trademark Registration",
     shortDescription:
       "Register your brand name, logo, or slogan on the IP India Trademark e-Filing Portal.",
     description:
@@ -919,7 +919,7 @@ export const services: Service[] = [
   {
     id: "svc-startup-india",
     slug: "startup-india-registration",
-    title: "Startup India Registration (DPIIT Recognition)",
+    title: "Startup India Registration",
     shortDescription:
       "Get recognised as a startup and unlock eligible government benefits and support.",
     description:

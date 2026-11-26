@@ -16,6 +16,7 @@ import { sendApplicationNotification } from "@/lib/notifications-dispatcher";
 import {
   DocVerificationMap,
   getWorkflowBlockers,
+  isVerificationLocked,
 } from "@/lib/application-workflow";
 import { deleteFromS3Storage, extractS3Key } from "@/lib/s3";
 import { cleanupUploadedFile } from "@/lib/upload";
@@ -45,10 +46,17 @@ export async function GET(
       },
     });
 
-    // Fallback: search by serviceSlug if ID lookup returns null
+    const currentUserId = (session.user as any)?.id;
+    const currentUserRole = (session.user as any)?.role;
+    const isStaff = currentUserRole === "ADMIN";
+
+    // Fallback: search by serviceSlug scoped to current user if ID lookup returns null
     if (!application) {
       application = await prisma.application.findFirst({
-        where: { serviceSlug: id },
+        where: {
+          serviceSlug: id,
+          ...(isStaff ? {} : { userId: currentUserId }),
+        },
         orderBy: { createdAt: "desc" },
         include: {
           documents: true,
@@ -66,9 +74,6 @@ export async function GET(
     }
 
     // Ownership & authorization guard: user must be owner or staff
-    const currentUserId = (session.user as any)?.id;
-    const currentUserRole = (session.user as any)?.role;
-    const isStaff = currentUserRole === "ADMIN";
     const isOwner = application.userId === currentUserId;
 
     if (!isStaff && !isOwner) {
@@ -184,6 +189,71 @@ export async function PATCH(
       );
     }
 
+    const existingFormData =
+      (existingApplication.formData as Record<string, any>) || {};
+    const incomingFormData = (payload.formData || {}) as Record<string, any>;
+
+    // Prevent modifying verification records once the filing is SUBMITTED or APPROVED
+    if (payload.formData && isVerificationLocked(existingApplication.status)) {
+      const verificationMutated =
+        ("_docVerification" in incomingFormData &&
+          JSON.stringify(incomingFormData._docVerification) !==
+            JSON.stringify(existingFormData._docVerification)) ||
+        ("_formDataApproved" in incomingFormData &&
+          incomingFormData._formDataApproved !==
+            existingFormData._formDataApproved) ||
+        ("_fieldQueries" in incomingFormData &&
+          JSON.stringify(incomingFormData._fieldQueries) !==
+            JSON.stringify(existingFormData._fieldQueries));
+
+      if (verificationMutated) {
+        return NextResponse.json(
+          {
+            error:
+              "Verification records are sealed because this filing has already been submitted or completed.",
+          },
+          { status: 409 },
+        );
+      }
+    }
+
+    let mergedFormData: Record<string, any> = {
+      ...existingFormData,
+      ...incomingFormData,
+      ...(incomingFormData._uploadedDocs
+        ? { _uploadedDocs: incomingFormData._uploadedDocs }
+        : {}),
+    };
+
+    // Auto-reset DEFECTIVE document status when a replacement file URL is uploaded
+    if (payload.formData && !isVerificationLocked(existingApplication.status)) {
+      const currentVerifications =
+        (mergedFormData._docVerification as DocVerificationMap) || {};
+      const previousDocs = extractUploadedDocuments(existingFormData);
+      const nextDocs = extractUploadedDocuments(mergedFormData);
+
+      let hasReset = false;
+      const cleanedVerifications: DocVerificationMap = { ...currentVerifications };
+
+      for (const [docKey, verif] of Object.entries(cleanedVerifications)) {
+        if (
+          verif?.status === "DEFECTIVE" &&
+          nextDocs[docKey]?.url &&
+          nextDocs[docKey].url !== previousDocs[docKey]?.url
+        ) {
+          delete cleanedVerifications[docKey];
+          hasReset = true;
+        }
+      }
+
+      if (hasReset) {
+        mergedFormData = {
+          ...mergedFormData,
+          _docVerification: cleanedVerifications,
+        };
+      }
+    }
+
     if (payload.status) {
       const isStatusUnchanged = payload.status === existingApplication.status;
 
@@ -205,12 +275,6 @@ export async function PATCH(
         );
       }
 
-      const existingFormData =
-        (existingApplication.formData as Record<string, unknown>) || {};
-      const mergedFormData = {
-        ...existingFormData,
-        ...((payload.formData || {}) as Record<string, unknown>),
-      };
       const existingCertUrls = new Set(
         (existingApplication.certificates || []).map((c: any) => c.certificateUrl).filter(Boolean),
       );
@@ -292,16 +356,7 @@ export async function PATCH(
     }
 
     if (payload.formData) {
-      const existingFormData =
-        (existingApplication.formData as Record<string, any>) || {};
-      const currentForm = (payload.formData || {}) as Record<string, any>;
-      updateData.formData = {
-        ...existingFormData,
-        ...currentForm,
-        ...(payload.formData._uploadedDocs
-          ? { _uploadedDocs: payload.formData._uploadedDocs }
-          : {}),
-      };
+      updateData.formData = mergedFormData;
     }
 
     const uploadedDocs = (payload.formData?._uploadedDocs || {}) as Record<
@@ -530,6 +585,10 @@ export async function DELETE(
       include: {
         documents: true,
         certificates: true,
+        payments: {
+          select: { id: true },
+          take: 1,
+        },
       },
     });
 
@@ -537,6 +596,13 @@ export async function DELETE(
       return NextResponse.json(
         { error: "Application not found." },
         { status: 404 }
+      );
+    }
+
+    if (application.payments.length > 0) {
+      return NextResponse.json(
+        { error: "Cannot delete an application with recorded financial payments. Reject or archive it instead." },
+        { status: 409 }
       );
     }
 
@@ -572,10 +638,11 @@ export async function DELETE(
       if (file?.back?.url) recordFileUrl(file.back.url);
     });
 
-    // 3. Delete application in database (cascades Document relations in MySQL)
-    await prisma.application.delete({
-      where: { id },
-    });
+    // 3. Delete issued certificates and application in a transaction (cascades Document relations in MySQL)
+    await prisma.$transaction([
+      prisma.issuedCertificate.deleteMany({ where: { applicationId: id } }),
+      prisma.application.delete({ where: { id } }),
+    ]);
 
     // 4. Clean up S3 objects and local storage files with error tracking
     const s3Results: { key: string; success: boolean }[] = [];

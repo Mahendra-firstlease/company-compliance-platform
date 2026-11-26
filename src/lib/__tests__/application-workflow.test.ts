@@ -3,9 +3,25 @@ import {
   canAdvanceWorkflowStatus,
   getWorkflowBlockers,
   isFormDataApproved,
+  isVerificationLocked,
 } from "../application-workflow";
 
 describe("application-workflow", () => {
+  describe("isVerificationLocked", () => {
+    it("locks verification once application reaches SUBMITTED or APPROVED", () => {
+      expect(isVerificationLocked("SUBMITTED")).toBe(true);
+      expect(isVerificationLocked("APPROVED")).toBe(true);
+    });
+
+    it("allows verification in intermediate review or drafting stages", () => {
+      expect(isVerificationLocked("DRAFT")).toBe(false);
+      expect(isVerificationLocked("PAYMENT_CONFIRMED")).toBe(false);
+      expect(isVerificationLocked("UNDER_REVIEW")).toBe(false);
+      expect(isVerificationLocked(undefined)).toBe(false);
+      expect(isVerificationLocked(null)).toBe(false);
+    });
+  });
+
   it("requires form approval when submitted form fields exist", () => {
     expect(
       isFormDataApproved({ applicantName: "Asha", _formDataApproved: false }),

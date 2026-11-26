@@ -12,6 +12,10 @@ vi.mock("@/lib/prisma", () => ({
     document: {
       findMany: vi.fn().mockResolvedValue([]),
     },
+    issuedCertificate: {
+      deleteMany: vi.fn().mockResolvedValue({ count: 0 }),
+    },
+    $transaction: vi.fn((ops: Promise<unknown>[]) => Promise.all(ops)),
     user: {
       upsert: vi.fn(),
       findMany: vi.fn().mockResolvedValue([]),
@@ -106,6 +110,7 @@ describe("DELETE /api/applications/[id] Route Handler", () => {
           certificateUrl: "/storage/certificates/cert_1.pdf",
         },
       ],
+      payments: [],
       formData: {
         gstFile: {
           name: "GST Certificate",
@@ -156,6 +161,7 @@ describe("DELETE /api/applications/[id] Route Handler", () => {
         },
       ],
       certificates: [],
+      payments: [],
       formData: {},
     };
 
@@ -177,11 +183,29 @@ describe("DELETE /api/applications/[id] Route Handler", () => {
     expect(body.cleanedS3Files).toBe(1);
     expect(body.failedS3Files).toBe(1);
   });
+
+  it("returns 409 when application has recorded financial payments", async () => {
+    vi.mocked(prisma.application.findUnique).mockResolvedValue({
+      id: "app_paid",
+      userId: "usr_client_1",
+      documents: [],
+      certificates: [],
+      payments: [{ id: "pay_1" }],
+      formData: {},
+    } as any);
+
+    const req = new Request("http://localhost:3000/api/applications/app_paid", {
+      method: "DELETE",
+    });
+    const res = await DELETE(req, { params: Promise.resolve({ id: "app_paid" }) });
+
+    expect(res.status).toBe(409);
+  });
 });
 
 describe("PATCH /api/applications/[id] Client Query Resolution", () => {
   beforeEach(() => {
-    vi.restoreAllMocks();
+    vi.clearAllMocks();
     vi.mocked(getServerSession).mockResolvedValue({
       user: { id: "usr_client_1", role: "CLIENT" },
     } as any);
@@ -253,5 +277,93 @@ describe("PATCH /api/applications/[id] Client Query Resolution", () => {
     expect(res.status).toBe(403);
     const body = await res.json();
     expect(body.error).toContain("Only compliance staff can update application filing status");
+  });
+
+  it("blocks modifying _docVerification when application is APPROVED or SUBMITTED (409)", async () => {
+    vi.mocked(getServerSession).mockResolvedValue({
+      user: { id: "usr_admin_1", role: "ADMIN" },
+    } as any);
+
+    vi.mocked(prisma.application.findUnique).mockResolvedValue({
+      id: "app_locked",
+      userId: "usr_client_1",
+      status: "APPROVED",
+      formData: {
+        _formDataApproved: true,
+        _docVerification: { pan: { status: "VERIFIED" } },
+      },
+      documents: [],
+      certificates: [],
+    } as any);
+
+    const req = new Request("http://localhost:3000/api/applications/app_locked", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        formData: {
+          _docVerification: { pan: { status: "DEFECTIVE", reason: "Blurry" } },
+        },
+      }),
+    });
+
+    const res = await PATCH(req, { params: Promise.resolve({ id: "app_locked" }) });
+    expect(res.status).toBe(409);
+    const body = await res.json();
+    expect(body.error).toContain("sealed");
+    expect(prisma.application.update).not.toHaveBeenCalled();
+  });
+
+  it("auto-resets DEFECTIVE document verification when client re-uploads a replacement file", async () => {
+    vi.mocked(prisma.application.findUnique).mockResolvedValue({
+      id: "app_reupload",
+      userId: "usr_client_1",
+      status: "UNDER_REVIEW",
+      formData: {
+        _uploadedDocs: {
+          pan: { name: "old-pan.pdf", url: "/storage/old-pan.pdf", size: 100, type: "application/pdf" },
+        },
+        _docVerification: {
+          pan: { status: "DEFECTIVE", reason: "Blurry scan" },
+          aadhaar: { status: "VERIFIED" },
+        },
+      },
+      documents: [],
+      certificates: [],
+    } as any);
+
+    vi.mocked(prisma.application.update).mockImplementation(async ({ data }: any) => ({
+      id: "app_reupload",
+      userId: "usr_client_1",
+      status: "UNDER_REVIEW",
+      formData: data.formData,
+      documents: [],
+      certificates: [],
+    }) as any);
+
+    const req = new Request("http://localhost:3000/api/applications/app_reupload", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        formData: {
+          _uploadedDocs: {
+            pan: { name: "new-pan.pdf", url: "/storage/new-pan.pdf", size: 120, type: "application/pdf" },
+          },
+        },
+      }),
+    });
+
+    const res = await PATCH(req, { params: Promise.resolve({ id: "app_reupload" }) });
+    expect(res.status).toBe(200);
+    expect(prisma.application.update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          formData: expect.objectContaining({
+            _docVerification: {
+              aadhaar: { status: "VERIFIED" },
+            },
+          }),
+        }),
+      }),
+    );
   });
 });

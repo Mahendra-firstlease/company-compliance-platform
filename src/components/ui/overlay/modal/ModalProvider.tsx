@@ -181,10 +181,16 @@ export function ModalProvider({ children }: { children: ReactNode }) {
                   {m.description && <Modal.Description>{m.description}</Modal.Description>}
                 </Modal.Header>
               )}
-              {m.title ? <Modal.Body>{m.content}</Modal.Body> : m.content}
+              {m.title || m.description ? (
+                <Modal.Body>{m.content}</Modal.Body>
+              ) : (
+                <div className="flex-1 overflow-y-auto min-h-0 overscroll-contain flex flex-col">
+                  {m.content}
+                </div>
+              )}
             </>
           ) : (
-            <div className="p-6">
+            <div className="p-5 sm:p-6 overflow-y-auto min-h-0 max-h-[calc(100dvh-4rem)]">
               <div className="flex items-start gap-4">
                 <div className="shrink-0 mt-0.5">{getIcon(m.variant)}</div>
                 <div className="flex-1 space-y-1">

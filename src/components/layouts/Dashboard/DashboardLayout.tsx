@@ -5,6 +5,7 @@ import { usePathname } from "next/navigation";
 import DashboardHeader from "./DashboardHeader";
 import DashboardFooter from "./DashboardFooter";
 import DashboardSidebar from "./DashboardSidebar";
+import BottomNavigation from "@/components/layouts/Navigation/BottomNavigation";
 import { SidebarItem } from "@/types/sidebar";
 import NavigationButtons from "@/components/common/NavigationButtons";
 export type { SidebarItem };
@@ -80,11 +81,11 @@ export default function DashboardLayout({
       />
 
       <div className="flex flex-1 flex-col lg:flex-row relative">
+        {/* Mobile Slide-Out Drawer Backdrop */}
         {mobileMenuOpen && (
-          <button
-            type="button"
-            aria-label="Close menu"
-            className="fixed inset-0 top-16 z-10 bg-slate-900/40 lg:hidden"
+          <div
+            aria-hidden="true"
+            className="fixed inset-0 z-40 bg-slate-900/50 backdrop-blur-xs transition-opacity duration-300 lg:hidden"
             onClick={() => setMobileMenuOpen(false)}
           />
         )}
@@ -102,7 +103,7 @@ export default function DashboardLayout({
 
         {/* Main Content Area & Footer wrapper */}
         <div className="flex-1 min-w-0 flex flex-col justify-between min-h-[calc(100vh-64px)] bg-background">
-          <main className="p-3.5 sm:p-6 md:p-8 space-y-6 sm:space-y-8 overflow-x-hidden flex-1 min-w-0">
+          <main className="p-3.5 sm:p-6 md:p-8 space-y-6 sm:space-y-8 overflow-x-hidden flex-1 min-w-0 pb-20 lg:pb-8">
             {/* Page Header Ribbon (Rendered for top-level admin tabs only) */}
             {pathname.split("/").filter(Boolean).length <= 2 && (
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-slate-200">
@@ -125,6 +126,9 @@ export default function DashboardLayout({
           <DashboardFooter />
         </div>
       </div>
+
+      {/* Mobile Dedicated Bottom Navigation Bar */}
+      <BottomNavigation onOpenMobileMenu={() => setMobileMenuOpen(true)} />
     </div>
   );
 }

@@ -3,7 +3,7 @@
 import { downloadFile } from "@/utils/download";
 
 import React, { use, useState, useEffect, useMemo } from "react";
-import { notFound } from "next/navigation";
+import { notFound, useSearchParams } from "next/navigation";
 import { WorkspaceSkeleton } from "@/components/ui/skeletons";
 import Section from "@/components/common/Section";
 import Container from "@/components/common/Container";
@@ -45,6 +45,7 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 import { cn } from "@/lib/utils";
+import { useSession } from "next-auth/react";
 import { getServiceConfig } from "@/features/services/registry";
 import DynamicForm from "@/features/services/components/DynamicForm";
 import {
@@ -60,6 +61,11 @@ interface PageProps {
 
 export default function ApplicationWorkspacePage({ params }: PageProps) {
   const { slug } = use(params);
+  const searchParams = useSearchParams();
+  const applicationIdParam = searchParams.get("id");
+  const lookupKey = applicationIdParam || slug;
+  const { data: session } = useSession();
+  const isAdmin = (session?.user as any)?.role === "ADMIN";
 
   // Find corresponding service definitions
   const serviceConfig = getServiceConfig(slug);
@@ -101,36 +107,59 @@ export default function ApplicationWorkspacePage({ params }: PageProps) {
     return mergeFormInitialValues(fromApplication, profileDefaults);
   }, [appCase, profileDefaults]);
 
-  // Sync application status from backend (polled gently every 10 seconds)
+  // Sync application status from backend with visibility pause & exponential backoff on errors
   useEffect(() => {
     let active = true;
+    let timerId: ReturnType<typeof setTimeout> | null = null;
+    let errorStreak = 0;
 
-    const loadApp = async () => {
+    const scheduleNext = (delayMs: number) => {
+      if (!active) return;
+      if (timerId) clearTimeout(timerId);
+      timerId = setTimeout(pollApp, delayMs);
+    };
+
+    const loadApp = async (): Promise<boolean> => {
       try {
-        const activeApp = await getApplicationBySlug(slug);
+        const activeApp = await getApplicationBySlug(lookupKey);
         if (active && activeApp) {
           setAppCase(activeApp);
           setIsInitialLoading(false);
         }
+        errorStreak = 0;
+        return true;
       } catch (err) {
-        // Silently handle rate limits or network issues without crashing UI
+        errorStreak = Math.min(errorStreak + 1, 4);
         console.warn("Application fetch status:", err);
+        return false;
       }
     };
 
-    loadApp();
-
-    const interval = setInterval(() => {
+    const pollApp = async () => {
+      if (!active) return;
       if (document.visibilityState === "visible") {
-        loadApp();
+        await loadApp();
       }
-    }, 10000);
+      const nextDelay = Math.min(60000, 10000 * Math.pow(2, errorStreak));
+      scheduleNext(nextDelay);
+    };
+
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === "visible" && active) {
+        if (timerId) clearTimeout(timerId);
+        void pollApp();
+      }
+    };
+
+    void pollApp();
+    document.addEventListener("visibilitychange", handleVisibilityChange);
 
     return () => {
       active = false;
-      clearInterval(interval);
+      if (timerId) clearTimeout(timerId);
+      document.removeEventListener("visibilitychange", handleVisibilityChange);
     };
-  }, [slug]);
+  }, [lookupKey]);
 
   // Simulation loading states
   const [isGeneratingInvoice, setIsGeneratingInvoice] = useState(false);
@@ -141,8 +170,8 @@ export default function ApplicationWorkspacePage({ params }: PageProps) {
   const timelineSteps = [
     {
       key: "PAYMENT_CONFIRMED",
-      label: "Payment Clear",
-      desc: "Fees cleared successfully",
+      label: appCase?.status === "PAYMENT_PENDING" ? "Payment Pending" : "Payment Clear",
+      desc: appCase?.status === "PAYMENT_PENDING" ? "Awaiting fee payment" : "Fees cleared successfully",
       icon: CreditCard,
     },
     {
@@ -174,6 +203,8 @@ export default function ApplicationWorkspacePage({ params }: PageProps) {
   const getEffectiveActiveIndex = (status?: string) => {
     if (!status) return 1;
     switch (status) {
+      case "PAYMENT_PENDING":
+        return 0; // Step 0 (Payment Pending) is active, NOT completed
       case "PAYMENT_CONFIRMED":
         return 1; // Step 0 (Payment Clear) is completed; Step 1 (Upload Docs) is active
       case "DOCUMENTS_PENDING":
@@ -193,74 +224,36 @@ export default function ApplicationWorkspacePage({ params }: PageProps) {
     ? getEffectiveActiveIndex(appCase.status)
     : 1;
 
-  // Simulate mock invoice generator
-  const triggerInvoiceDownload = () => {
+  // Download real PDF Tax Invoice from /api/invoices/[applicationId]
+  const triggerInvoiceDownload = async () => {
     if (!appCase) return;
     setIsGeneratingInvoice(true);
-    setTimeout(() => {
-      setIsGeneratingInvoice(false);
-
-      const invoiceWindow = window.open("", "_blank");
-      if (invoiceWindow) {
-      const primaryColor =
-        getComputedStyle(document.documentElement)
-          .getPropertyValue("--primary")
-          .trim();
-        invoiceWindow.document.write(`
-          <html>
-            <head>
-              <title>Invoice - ${appCase.id}</title>
-              <style>
-                body { font-family: system-ui, sans-serif; padding: 40px; color: #334155; }
-                .card { max-width: 600px; margin: 0 auto; border: 1px solid #e2e8f0; padding: 40px; border-radius: 12px; }
-                .hdr { display: flex; justify-content: space-between; border-bottom: 2px solid #f1f5f9; padding-bottom: 20px; }
-                .grid { display: grid; grid-template-cols: 1fr 1fr; gap: 20px; margin: 30px 0; }
-                .tbl { width: 100%; border-collapse: collapse; margin-top: 20px; }
-                .tbl th { text-align: left; padding: 10px; background: #f8fafc; border-bottom: 1px solid #e2e8f0; }
-                .tbl td { padding: 10px; border-bottom: 1px solid #f1f5f9; }
-                .total { text-align: right; font-size: 1.2em; font-weight: bold; margin-top: 30px; color: ${primaryColor}; }
-              </style>
-            </head>
-            <body>
-              <div style="max-width:600px;margin:0 auto;border:1px solid #e2e8f0;padding:40px;border-radius:12px;background:#fff;">
-                <div style="display:flex;justify-content:space-between;border-bottom:2px solid #f1f5f9;padding-bottom:20px;">
-                  <div>
-                    <h2 style="color:${primaryColor};margin:0;font-size:1.4em;">Compliance Platform India</h2>
-                    <p style="font-size:0.8em;color:#64748b;margin:4px 0 0 0;">Secured Corporate Filings</p>
-                  </div>
-                  <div style="text-align:right;">
-                    <h4 style="margin:0;font-size:1.2em;color:#0f172a;">TAX INVOICE</h4>
-                    <p style="font-size:0.8em;color:#64748b;margin:4px 0 0 0;">${appCase.id}</p>
-                  </div>
-                </div>
-                <div style="display:grid;grid-template-columns:1fr 1fr;gap:20px;margin:30px 0;">
-                  <div>
-                    <strong style="color:#0f172a;">Billed To:</strong><br>
-                    ${appCase.customerName}<br>
-                    ${appCase.address || "India Registered Office"}
-                  </div>
-                  <div style="text-align:right;">
-                    <strong style="color:#0f172a;">Filing Date:</strong> ${new Date(appCase.createdAt).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" })}<br>
-                    <strong style="color:#0f172a;">Payment Mode:</strong> Razorpay Gateway
-                  </div>
-                </div>
-                <table style="width:100%;border-collapse:collapse;margin-top:20px;">
-                  <thead>
-                    <tr style="background:#f8fafc;"><th style="text-align:left;padding:12px;border-bottom:1px solid #e2e8f0;font-size:0.85em;color:#475569;">Item Description</th><th style="text-align:right;padding:12px;border-bottom:1px solid #e2e8f0;font-size:0.85em;color:#475569;">Amount</th></tr>
-                  </thead>
-                  <tbody>
-                    <tr><td style="padding:12px;border-bottom:1px solid #f1f5f9;font-size:0.9em;color:#334155;">${appCase.serviceTitle} - Government Fees</td><td style="text-align:right;padding:12px;border-bottom:1px solid #f1f5f9;font-size:0.9em;color:#334155;">₹${appCase.governmentFee}</td></tr>
-                    <tr><td style="padding:12px;border-bottom:1px solid #f1f5f9;font-size:0.9em;color:#334155;">Professional Processing Charges</td><td style="text-align:right;padding:12px;border-bottom:1px solid #f1f5f9;font-size:0.9em;color:#334155;">₹${appCase.professionalFee}</td></tr>
-                  </tbody>
-                </table>
-                <div style="text-align:right;font-size:1.2em;font-weight:bold;margin-top:30px;color:${primaryColor};">Total Paid: ₹${appCase.totalFee}</div>
-              </div>
-            </body>
-          </html>
-        `);
-        invoiceWindow.document.close();
+    try {
+      const res = await fetch(`/api/invoices/${encodeURIComponent(appCase.id)}`);
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        notify.error(err.error || "Unable to download invoice.");
+        return;
       }
-    }, 1200);
+      const blob = await res.blob();
+      const disposition = res.headers.get("Content-Disposition") || "";
+      const filenameMatch = disposition.match(/filename="?([^"]+)"?/i);
+      const filename = filenameMatch?.[1] || `Invoice-${appCase.id}.pdf`;
+
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = filename;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      URL.revokeObjectURL(url);
+      notify.success("Tax Invoice PDF downloaded.");
+    } catch {
+      notify.error("Network error while downloading Tax Invoice.");
+    } finally {
+      setIsGeneratingInvoice(false);
+    }
   };
 
   const triggerCertificateDownload = (certUrl: string, certName: string) => {
@@ -294,20 +287,30 @@ export default function ApplicationWorkspacePage({ params }: PageProps) {
 
   if (!appCase) {
     return (
-      <Section className="min-h-screen flex items-center justify-center bg-slate-50">
-        <Container className="max-w-md text-center bg-white border border-slate-200 p-8 rounded-lg shadow-sm space-y-4">
-          <ShieldAlert size={40} className="text-amber-500 mx-auto" />
-          <h2 className="text-xl font-semibold text-slate-900">
-            Workspace Locked
-          </h2>
-          <p className="text-xs text-slate-400 leading-normal">
-            No active application has been registered for this service yet.
-            Please checkout the service package first.
-          </p>
-          <div className="pt-2">
-            <Link href="/services">
-              <Button fullWidth rightIcon={<ArrowRight size={14} />}>
-                Explore Compliance Catalog
+      <Section className="min-h-screen flex items-center justify-center bg-slate-50 px-4 py-12">
+        <Container className="max-w-md text-center bg-white border border-slate-200/90 p-6 sm:p-8 rounded-2xl shadow-sm space-y-5">
+          <div className="size-14 rounded-2xl bg-amber-50 text-amber-600 flex items-center justify-center mx-auto border border-amber-200/60 shadow-2xs">
+            <ShieldAlert size={28} />
+          </div>
+          <div className="space-y-1.5">
+            <h2 className="text-xl font-bold text-slate-900 tracking-tight">
+              Application Workspace
+            </h2>
+            <p className="text-xs text-slate-500 leading-relaxed max-w-sm mx-auto">
+              No active application record was found for <strong className="text-slate-800">{serviceConfig.title}</strong>. Please initiate registration to unlock this filing workspace.
+            </p>
+          </div>
+          <div className="pt-2 flex flex-col gap-2.5">
+            <Link href={`/services/${slug}`} className="w-full">
+              <Button fullWidth variant="primary" size="md" className="font-bold text-xs min-h-[44px]" rightIcon={<ArrowRight size={14} className="shrink-0" />}>
+                <span className="sm:hidden">Start Filing</span>
+                <span className="hidden sm:inline">Start {serviceConfig.title} Filing</span>
+              </Button>
+            </Link>
+            <Link href="/services" className="w-full">
+              <Button fullWidth variant="outline" size="md" className="font-bold text-xs min-h-[44px]">
+                <span className="sm:hidden">Browse Services</span>
+                <span className="hidden sm:inline">Browse All Services Catalog</span>
               </Button>
             </Link>
           </div>
@@ -317,18 +320,19 @@ export default function ApplicationWorkspacePage({ params }: PageProps) {
   }
 
   return (
-    <Section className="bg-slate-50/50 min-h-screen pt-8 pb-20">
-      <Container className="max-w-6xl space-y-8">
+    <Section className="bg-slate-50/50 min-h-screen pt-6 sm:pt-8 pb-16 sm:pb-20">
+      <Container className="max-w-6xl space-y-6 sm:space-y-8 px-4 sm:px-6">
         {/* Navigation Breadcrumb */}
         <Breadcrumb
           items={[
             { label: "Services", href: "/services" },
+            { label: serviceConfig.title, href: `/services/${slug}` },
             { label: "Workspace" },
           ]}
         />
 
         {/* Executive Workspace Command Header Hero */}
-        <div className="rounded-xl bg-slate-900 text-white p-6 md:p-8 shadow-sm border border-slate-800">
+        <div className="rounded-2xl bg-slate-900 text-white p-4 sm:p-6 md:p-8 shadow-sm border border-slate-800">
           <div className="space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <span className="text-xs font-mono font-medium text-slate-300 bg-slate-800 border border-slate-700 px-3 py-1 rounded-md">
@@ -345,10 +349,10 @@ export default function ApplicationWorkspacePage({ params }: PageProps) {
 
             <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 pt-2 border-t border-slate-800">
               <div>
-                <h1 className="text-2xl md:text-3xl font-bold tracking-tight text-white">
+                <h1 className="text-xl sm:text-2xl md:text-3xl font-bold tracking-tight text-white">
                   {appCase.serviceTitle}
                 </h1>
-                <p className="text-xs text-slate-300 mt-1.5 flex items-center gap-2">
+                <p className="text-xs text-slate-300 mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1">
                   <span>
                     Applicant:{" "}
                     <strong className="text-white">
@@ -367,33 +371,40 @@ export default function ApplicationWorkspacePage({ params }: PageProps) {
                 </p>
               </div>
 
-              <div className="flex items-center gap-2.5 shrink-0 flex-wrap">
+              <div className="flex items-center gap-2 shrink-0 flex-wrap">
                 <Button
                   variant="outline"
                   size="sm"
                   onClick={triggerInvoiceDownload}
                   disabled={isGeneratingInvoice}
-                  className="text-xs font-medium text-slate-200 bg-slate-800 hover:bg-slate-700 border-slate-700"
+                  className="text-xs font-semibold text-slate-200 bg-slate-800 hover:bg-slate-700 border-slate-700 min-h-[38px] sm:min-h-[42px] px-3 touch-manipulation flex items-center gap-1.5"
                   leftIcon={
                     isGeneratingInvoice ? (
                       <Loader2 size={13} className="animate-spin" />
                     ) : (
-                      <FileText size={13} />
+                      <FileText size={14} />
                     )
                   }
+                  title="Download Tax Invoice"
                 >
-                  Download Invoice
+                  <span className="sm:hidden">Invoice</span>
+                  <span className="hidden sm:inline">Download Invoice</span>
                 </Button>
 
-                <Link href="/admin" target="_blank">
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    className="text-xs text-slate-200 bg-slate-800 hover:bg-slate-700 border-slate-700 font-medium"
-                  >
-                    Admin Panel <ExternalLink size={12} />
-                  </Button>
-                </Link>
+                {isAdmin && (
+                  <Link href="/admin" target="_blank">
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      className="text-xs text-slate-200 bg-slate-800 hover:bg-slate-700 border-slate-700 font-semibold min-h-[38px] sm:min-h-[42px] px-3 touch-manipulation flex items-center gap-1.5"
+                      title="Open Backoffice Admin Console"
+                    >
+                      <ExternalLink size={13} />
+                      <span className="sm:hidden">Admin</span>
+                      <span className="hidden sm:inline">Admin Console</span>
+                    </Button>
+                  </Link>
+                )}
               </div>
             </div>
           </div>
@@ -402,20 +413,28 @@ export default function ApplicationWorkspacePage({ params }: PageProps) {
         {/* Query Alert Warning Banner & Customer Response Trigger */}
         {(appCase.query || appCase.queryResponse) && (
           <div
-            className={`p-5 rounded-lg border shadow-md space-y-3 ${appCase.queryStatus === "CLIENT_RESPONDED" ? "bg-primary-light/90 border-primary-border text-primary" : "bg-amber-50/90 border-amber-200 text-amber-950"}`}
+            className={`p-4 sm:p-5 rounded-xl border shadow-sm space-y-3.5 ${
+              appCase.queryStatus === "CLIENT_RESPONDED"
+                ? "bg-primary-light/90 border-primary-border text-primary"
+                : "bg-amber-50/90 border-amber-200 text-amber-950"
+            }`}
           >
-            <div className="flex items-start justify-between gap-4 flex-wrap sm:flex-nowrap">
+            <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4">
               <div className="flex items-start gap-3">
                 <div
-                  className={`size-10 rounded-lg flex items-center justify-center shrink-0 mt-0.5 ${appCase.queryStatus === "CLIENT_RESPONDED" ? "bg-primary-light text-primary" : "bg-amber-100 text-amber-700"}`}
+                  className={`size-10 rounded-lg flex items-center justify-center shrink-0 mt-0.5 ${
+                    appCase.queryStatus === "CLIENT_RESPONDED"
+                      ? "bg-primary-light text-primary"
+                      : "bg-amber-100 text-amber-700"
+                  }`}
                 >
                   <AlertTriangle size={20} />
                 </div>
                 <div className="space-y-1">
                   <h3 className="font-extrabold text-sm">
                     {appCase.queryStatus === "CLIENT_RESPONDED"
-                      ? " Clarification Response Submitted"
-                      : " Action Required: Compliance Clarification Needed"}
+                      ? "Clarification Response Submitted"
+                      : "Action Required: Compliance Clarification Needed"}
                   </h3>
                   <p className="text-xs font-semibold leading-relaxed opacity-90">
                     "
@@ -428,17 +447,32 @@ export default function ApplicationWorkspacePage({ params }: PageProps) {
               </div>
 
               {appCase.queryStatus !== "CLIENT_RESPONDED" ? (
-                <Button
-                  variant="primary"
-                  size="sm"
-                  onClick={handleScrollToQuery}
-                  className="text-xs font-bold bg-amber-600 hover:bg-amber-700 text-white shrink-0 shadow-sm cursor-pointer flex items-center gap-1.5"
-                  leftIcon={<ArrowDown size={14} />}
-                >
-                  Review & Correct Details
-                </Button>
+                <div className="flex items-center gap-2 shrink-0 w-full sm:w-auto">
+                  <Button
+                    variant="primary"
+                    size="sm"
+                    onClick={handleScrollToQuery}
+                    className="flex-1 sm:flex-initial text-xs font-bold bg-amber-600 hover:bg-amber-700 text-white shadow-xs cursor-pointer flex items-center justify-center gap-1.5 min-h-[42px] px-3 touch-manipulation"
+                    leftIcon={<ArrowDown size={14} className="shrink-0" />}
+                    title="Review and correct highlighted form fields"
+                  >
+                    <span className="sm:hidden">Edit Form</span>
+                    <span className="hidden sm:inline">Edit In Form</span>
+                  </Button>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => setIsQueryModalOpen(true)}
+                    className="flex-1 sm:flex-initial text-xs font-bold bg-white text-slate-800 border-amber-300 hover:bg-amber-50 shadow-xs cursor-pointer flex items-center justify-center gap-1.5 min-h-[42px] px-3 touch-manipulation"
+                    leftIcon={<MessageSquare size={14} className="shrink-0" />}
+                    title="Submit written response or re-upload files in modal"
+                  >
+                    <span className="sm:hidden">Reply</span>
+                    <span className="hidden sm:inline">Reply via Modal</span>
+                  </Button>
+                </div>
               ) : (
-                <span className="text-[11px] font-extrabold text-primary bg-primary-light px-3 py-1 rounded-full border border-primary-border shrink-0">
+                <span className="text-[11px] font-extrabold text-primary bg-primary-light px-3 py-1 rounded-full border border-primary-border shrink-0 self-start">
                   Pending Review
                 </span>
               )}
@@ -450,7 +484,7 @@ export default function ApplicationWorkspacePage({ params }: PageProps) {
                 <span className="font-bold text-[11px] text-primary uppercase tracking-wider block">
                   Your Submitted Reply:
                 </span>
-                <p className="italic bg-white/80 p-2.5 rounded-lg border border-primary-border text-slate-800 font-medium">
+                <p className="italic bg-white/90 p-2.5 rounded-lg border border-primary-border text-slate-800 font-medium">
                   "{appCase.queryResponse}"
                 </p>
               </div>
@@ -459,19 +493,24 @@ export default function ApplicationWorkspacePage({ params }: PageProps) {
         )}
 
         {/* Dynamic Timeline Stepper (Step 8: Application Tracking) */}
-        <div className="bg-white border border-slate-200 p-6 md:p-8 rounded-lg shadow-xs relative overflow-hidden">
-          <h2 className="font-bold text-slate-900 text-sm mb-8 tracking-tight flex items-center gap-2">
-            <span className="size-2 rounded-full bg-primary" />
-            Application Progress Tracker
-          </h2>
+        <div className="bg-white border border-slate-200/90 p-4 sm:p-6 md:p-8 rounded-2xl shadow-xs relative overflow-hidden">
+          <div className="flex items-center justify-between mb-6 md:mb-8">
+            <h2 className="font-bold text-slate-900 text-sm tracking-tight flex items-center gap-2">
+              <span className="size-2 rounded-full bg-primary" />
+              Application Progress Tracker
+            </h2>
+            <span className="text-[11px] font-bold text-slate-500 bg-slate-100 px-2.5 py-1 rounded-full">
+              Step {currentStepIndex + 1} of 5
+            </span>
+          </div>
 
           <div className="relative">
-            {/* Background Connector Bar (Desktop) */}
-            <div className="absolute top-5 left-[10%] right-[10%] h-0.75 bg-slate-100 hidden md:block rounded-full z-0" />
+            {/* Background Connector Bar (Desktop & Tablet) */}
+            <div className="absolute top-[21px] left-[8%] right-[8%] h-0.75 bg-slate-100 hidden md:block rounded-full z-0" />
 
-            {/* Active Connector Bar (Desktop) */}
+            {/* Active Connector Bar (Desktop & Tablet) */}
             <div
-              className="absolute top-5 left-[10%] w-[80%] h-0.75 bg-green-600 hidden md:block rounded-full z-0 origin-left transition-transform duration-500 ease-out"
+              className="absolute top-[21px] left-[8%] w-[84%] h-0.75 bg-green-600 hidden md:block rounded-full z-0 origin-left transition-transform duration-500 ease-out"
               style={{ transform: `scaleX(${currentStepIndex / 4})` }}
             />
 
@@ -484,7 +523,7 @@ export default function ApplicationWorkspacePage({ params }: PageProps) {
               style={{ transform: `scaleY(${currentStepIndex / 4})` }}
             />
 
-            <div className="grid grid-cols-1 md:grid-cols-5 gap-8 md:gap-4 relative z-10">
+            <div className="grid grid-cols-1 md:grid-cols-5 gap-6 md:gap-2 lg:gap-4 relative z-10">
               {timelineSteps.map((step, idx) => {
                 const isCompleted =
                   idx < currentStepIndex || appCase.status === "APPROVED";
@@ -498,11 +537,11 @@ export default function ApplicationWorkspacePage({ params }: PageProps) {
                 return (
                   <div
                     key={step.key}
-                    className="flex flex-row md:flex-col items-center md:items-center md:text-center gap-4 md:gap-3 group"
+                    className="flex flex-row md:flex-col items-center md:items-center md:text-center gap-3.5 md:gap-2.5 group"
                   >
                     {/* Stepper Circle Icon */}
                     <div
-                      className={`size-10 md:size-11 rounded-full flex items-center justify-center transition-colors duration-300 relative shrink-0 ${
+                      className={`size-10 md:size-10.5 lg:size-11 rounded-full flex items-center justify-center transition-colors duration-300 relative shrink-0 ${
                         isCompleted
                           ? "bg-green-600 text-white shadow-xs ring-2 ring-green-100"
                           : isActive
@@ -520,7 +559,7 @@ export default function ApplicationWorkspacePage({ params }: PageProps) {
                             isActive
                               ? "text-white"
                               : isPending
-                                ? "text-slate-500"
+                                ? "text-slate-400"
                                 : "",
                           )}
                         />
@@ -528,23 +567,23 @@ export default function ApplicationWorkspacePage({ params }: PageProps) {
                     </div>
 
                     {/* Step Labels & Info */}
-                    <div className="text-left md:text-center space-y-0.5">
+                    <div className="text-left md:text-center space-y-0.5 min-w-0">
                       <h3
-                        className={`font-semibold text-xs tracking-wide transition-colors ${
+                        className={`font-bold text-xs tracking-tight transition-colors truncate md:whitespace-normal ${
                           isCompleted
                             ? "text-green-700"
                             : isActive
-                              ? "text-primary"
-                              : "text-slate-600"
+                              ? "text-primary font-extrabold"
+                              : "text-slate-700"
                         }`}
                       >
                         {step.label}
                       </h3>
                       <p
-                        className={`text-xs leading-normal transition-colors max-w-40 md:mx-auto ${
+                        className={`text-[11px] leading-tight transition-colors max-w-40 md:mx-auto ${
                           isActive
                             ? "text-slate-600 font-medium"
-                            : "text-slate-500"
+                            : "text-slate-400"
                         }`}
                       >
                         {step.desc}
@@ -563,6 +602,25 @@ export default function ApplicationWorkspacePage({ params }: PageProps) {
           <div className="lg:col-span-2 space-y-6">
             {/* Dynamic Schema-Driven Form Engine */}
             <div id="filing-form-workspace" className="space-y-4">
+              {appCase.status === "PAYMENT_PENDING" && (
+                <div className="rounded-xl border border-amber-200 bg-amber-50 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs text-amber-900">
+                  <div className="flex items-start gap-2.5">
+                    <CreditCard size={16} className="text-amber-700 shrink-0 mt-0.5" />
+                    <div>
+                      <p className="font-bold">Payment Pending</p>
+                      <p className="text-amber-800 mt-0.5">
+                        Complete checkout payment for this service before submitting your registration form and documents.
+                      </p>
+                    </div>
+                  </div>
+                  <Link href={`/services/${appCase.serviceSlug}`} className="shrink-0">
+                    <Button variant="primary" size="sm" className="text-xs font-bold cursor-pointer">
+                      Complete Payment
+                    </Button>
+                  </Link>
+                </div>
+              )}
+
               {profileLoaded ? (
                 <DynamicForm
                   config={serviceConfig}
@@ -570,10 +628,11 @@ export default function ApplicationWorkspacePage({ params }: PageProps) {
                   isSubmitting={isFormSubmitting}
                   disabled={
                     appCase
-                      ? (appCase.status === "UNDER_REVIEW" ||
+                      ? appCase.status === "PAYMENT_PENDING" ||
+                        ((appCase.status === "UNDER_REVIEW" ||
                           appCase.status === "SUBMITTED" ||
                           appCase.status === "APPROVED") &&
-                        !appCase.query
+                          !appCase.query)
                       : false
                   }
                   initialValues={formInitialValues}
@@ -621,7 +680,7 @@ export default function ApplicationWorkspacePage({ params }: PageProps) {
                         throw new Error(result.error || "Failed to submit application.");
                       }
 
-                      const activeApp = await getApplicationBySlug(slug);
+                      const activeApp = await getApplicationBySlug(appCase.id || lookupKey);
                       setAppCase(activeApp);
                       notify.success({
                         title: isResolvingQuery ? "Corrections Submitted! 🎉" : "Filing Application Submitted! 🎉",
@@ -676,10 +735,10 @@ export default function ApplicationWorkspacePage({ params }: PageProps) {
           </div>
 
           {/* Checkout pricing, Invoices, and Delivery Vault (Steps 6 & 9) */}
-          <div className="space-y-6">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-1 gap-6">
             {/* Payment Details Card (Step 6) */}
-            <div className="bg-white border border-slate-200 rounded-lg p-6 shadow-xs space-y-4">
-              <h3 className="font-semibold text-slate-800 text-sm flex items-center gap-2 pb-2 border-b border-slate-100">
+            <div className="bg-white border border-slate-200/90 rounded-2xl p-5 sm:p-6 shadow-xs space-y-4">
+              <h3 className="font-bold text-slate-800 text-sm flex items-center gap-2 pb-2 border-b border-slate-100">
                 <CreditCard size={16} className="text-primary" />
                 Payment Breakdown
               </h3>
@@ -693,46 +752,57 @@ export default function ApplicationWorkspacePage({ params }: PageProps) {
                   <span>Professional Filing Fees</span>
                   <span>₹{appCase.professionalFee}</span>
                 </div>
-                <div className="border-t border-slate-150 pt-2 flex justify-between font-semibold text-sm text-slate-800">
-                  <span>Total Amount Paid</span>
-                  <span className="text-primary">₹{appCase.totalFee}</span>
+                <div className="border-t border-slate-150 pt-2 flex justify-between font-bold text-sm text-slate-900">
+                  <span>
+                    {appCase.status === "PAYMENT_PENDING" ? "Total Amount Due" : "Total Amount Paid"}
+                  </span>
+                  <span className={appCase.status === "PAYMENT_PENDING" ? "text-amber-700" : "text-primary"}>
+                    ₹{appCase.totalFee}
+                  </span>
                 </div>
               </div>
 
-              <div className="pt-2">
-                <Button
-                  className="text-xs md:text-sm py-2.5"
-                  variant="outline"
-                  fullWidth
-                  onClick={triggerInvoiceDownload}
-                  disabled={isGeneratingInvoice}
-                  leftIcon={
-                    isGeneratingInvoice ? (
-                      <Loader2 size={14} className="animate-spin" />
+              {appCase.status !== "PAYMENT_PENDING" && (
+                <div className="pt-2">
+                  <Button
+                    className="text-xs font-bold py-2.5 min-h-[42px] touch-manipulation"
+                    variant="outline"
+                    fullWidth
+                    onClick={triggerInvoiceDownload}
+                    disabled={isGeneratingInvoice}
+                    leftIcon={
+                      isGeneratingInvoice ? (
+                        <Loader2 size={14} className="animate-spin shrink-0" />
+                      ) : (
+                        <FileText size={14} className="shrink-0" />
+                      )
+                    }
+                  >
+                    {isGeneratingInvoice ? (
+                      "Generating..."
                     ) : (
-                      <FileText size={14} />
-                    )
-                  }
-                >
-                  {isGeneratingInvoice
-                    ? "Generating..."
-                    : "Download Invoice Receipt"}
-                </Button>
-              </div>
+                      <>
+                        <span className="sm:hidden">Invoice Receipt</span>
+                        <span className="hidden sm:inline">Download Invoice Receipt</span>
+                      </>
+                    )}
+                  </Button>
+                </div>
+              )}
             </div>
 
             {/* Compliance Review Desk */}
-            <div className="bg-white border border-slate-200 rounded-lg p-6 shadow-xs space-y-3 text-xs">
-              <h3 className="font-semibold text-slate-800 text-sm flex items-center gap-2 pb-2 border-b border-slate-100">
+            <div className="bg-white border border-slate-200/90 rounded-2xl p-5 sm:p-6 shadow-xs space-y-3.5 text-xs">
+              <h3 className="font-bold text-slate-800 text-sm flex items-center gap-2 pb-2 border-b border-slate-100">
                 <User size={16} className="text-primary" />
                 Compliance Review Desk
               </h3>
-              <div className="flex items-center gap-2.5">
-                <div className="size-8 bg-primary-light rounded-full flex items-center justify-center font-bold text-primary">
+              <div className="flex items-center gap-3">
+                <div className="size-9 bg-primary-light border border-primary/20 rounded-full flex items-center justify-center font-bold text-primary shrink-0">
                   CD
                 </div>
                 <div>
-                  <div className="font-semibold text-slate-800">
+                  <div className="font-bold text-slate-900">
                     Direct Compliance & Legal Desk
                   </div>
                   <div className="text-xs text-slate-500 mt-0.5">
@@ -743,8 +813,8 @@ export default function ApplicationWorkspacePage({ params }: PageProps) {
             </div>
 
             {/* Certificate Vault (Step 9) */}
-            <div className="bg-white border border-slate-200 rounded-lg p-6 shadow-xs space-y-4">
-              <h3 className="font-semibold text-slate-800 text-sm flex items-center gap-2 pb-2 border-b border-slate-100">
+            <div className="bg-white border border-slate-200/90 rounded-2xl p-5 sm:p-6 shadow-xs space-y-4 sm:col-span-2 lg:col-span-1">
+              <h3 className="font-bold text-slate-800 text-sm flex items-center gap-2 pb-2 border-b border-slate-100">
                 <FileCheck size={16} className="text-primary" />
                 Certificate Delivery Vault
               </h3>
@@ -789,6 +859,8 @@ export default function ApplicationWorkspacePage({ params }: PageProps) {
                               )
                             }
                             disabled={isDownloadingCert}
+                            className="min-h-[38px] px-3 touch-manipulation shrink-0"
+                            title={`Download ${cert.certificateName}`}
                             leftIcon={
                               isDownloadingCert ? (
                                 <Loader2 size={14} className="animate-spin" />
@@ -797,7 +869,7 @@ export default function ApplicationWorkspacePage({ params }: PageProps) {
                               )
                             }
                           >
-                            Download
+                            <span className="hidden sm:inline">Download</span>
                           </Button>
                         </div>
                       ))}

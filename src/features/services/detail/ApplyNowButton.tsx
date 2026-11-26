@@ -3,13 +3,14 @@
 import React from "react";
 import dynamic from "next/dynamic";
 import Button from "@/components/common/Button";
+import MobileActionBar from "@/components/ui/MobileActionBar";
 import { useModal } from "@/components/ui/overlay";
 import { notify } from "@/lib/notify";
 import { useRouter } from "next/navigation";
 import { useSession } from "next-auth/react";
 import { Service } from "@/types/services";
 
-import { ShieldAlert, ExternalLink } from "lucide-react";
+import { ShieldAlert, ExternalLink, ArrowRight } from "lucide-react";
 import Link from "next/link";
 
 // Lazy load checkout modal only when triggered (improves First Load JS & INP)
@@ -87,14 +88,27 @@ export default function ApplyNowButton({ service }: { service: Service }) {
   }
 
   return (
-    <Button
-      onClick={handleApplyClick}
-      fullWidth
-      size="lg"
-      variant="primary"
-      className="font-semibold text-sm py-3 cursor-pointer"
-    >
-      Apply Now
-    </Button>
+    <>
+      <Button
+        onClick={handleApplyClick}
+        fullWidth
+        size="lg"
+        variant="primary"
+        className="font-semibold text-sm py-3 cursor-pointer"
+      >
+        Apply Now
+      </Button>
+
+      {/* Mobile Sticky Bottom Action Bar (< lg) */}
+      <MobileActionBar
+        title={`₹${service.price.toLocaleString("en-IN")}`}
+        subtitle="All statutory fees included"
+        primaryAction={{
+          label: "Apply Now",
+          onClick: handleApplyClick,
+          icon: <ArrowRight size={14} />,
+        }}
+      />
+    </>
   );
 }

@@ -12,11 +12,14 @@ import {
   Download,
   RefreshCw,
   ExternalLink,
+  Lock,
+  RotateCcw,
 } from "lucide-react";
 import Button from "@/components/common/Button";
 import SearchBar from "@/components/common/SearchBar";
 import Badge from "@/components/ui/Badge/Badge";
 import { notify } from "@/lib/notify";
+import { isVerificationLocked } from "@/lib/application-workflow";
 import { TableSkeleton } from "@/components/ui/skeletons";
 import { useClientPagination } from "@/hooks/useClientPagination";
 import TablePagination from "@/components/ui/TablePagination";
@@ -25,6 +28,7 @@ import TablePaginationToolbar from "@/components/ui/TablePaginationToolbar";
 interface AdminDocument {
   id: string;
   applicationId: string;
+  applicationStatus?: string;
   serviceTitle: string;
   serviceSlug: string;
   customerName: string;
@@ -101,11 +105,25 @@ export default function AdminDocumentsPage() {
     resetDeps: [searchTerm, docTypeFilter],
   });
 
-  const handleUpdateDocumentStatus = (id: string, newStatus: "VERIFIED" | "REJECTED") => {
+  const handleUpdateDocumentStatus = (
+    id: string,
+    newStatus: "VERIFIED" | "REJECTED" | "PENDING_REVIEW",
+  ) => {
+    const targetDoc = documents.find((d) => d.id === id) || selectedDoc;
+    if (isVerificationLocked(targetDoc?.applicationStatus)) {
+      notify.error("Filing is completed / submitted. Verification records are locked.");
+      return;
+    }
+
     setDocuments((prev) =>
       prev.map((d) => (d.id === id ? { ...d, status: newStatus } : d))
     );
-    const formattedStatus = newStatus === "VERIFIED" ? "Verified" : "Rejected";
+    const formattedStatus =
+      newStatus === "VERIFIED"
+        ? "Verified"
+        : newStatus === "REJECTED"
+        ? "Rejected"
+        : "Pending Review";
     notify.success(`Document marked as ${formattedStatus}`);
     if (selectedDoc?.id === id) {
       setSelectedDoc((prev) => (prev ? { ...prev, status: newStatus } : null));
@@ -252,7 +270,7 @@ export default function AdminDocumentsPage() {
                         variant={
                           doc.status === "VERIFIED"
                             ? "green"
-                            : doc.status === "REJECTED"
+                            : doc.status === "REJECTED" || doc.status === "DEFECTIVE"
                             ? "red"
                             : "indigo"
                         }
@@ -310,7 +328,13 @@ export default function AdminDocumentsPage() {
                     <p className="text-[11px] font-semibold text-primary mt-1">{doc.serviceTitle}</p>
                   </div>
                   <Badge
-                    variant={doc.status === "VERIFIED" ? "green" : doc.status === "REJECTED" ? "red" : "indigo"}
+                    variant={
+                      doc.status === "VERIFIED"
+                        ? "green"
+                        : doc.status === "REJECTED" || doc.status === "DEFECTIVE"
+                        ? "red"
+                        : "indigo"
+                    }
                     rounded="full"
                     size="sm"
                   >
@@ -364,128 +388,173 @@ export default function AdminDocumentsPage() {
 
       {/* Document Inspector Modal */}
       {selectedDoc && (
-        <div className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white border border-slate-200 rounded-lg max-w-4xl w-full p-6 space-y-5 shadow-2xl animate-in zoom-in-95 duration-200">
-            {/* Modal Header */}
-            <div className="flex items-center justify-between pb-4 border-b border-slate-100">
-              <div className="flex items-center gap-3">
-                <div className="size-10 rounded-lg bg-primary-light text-primary flex items-center justify-center font-bold">
-                  <ShieldCheck className="size-5" />
+        <div className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-xs overflow-y-auto">
+          <div className="flex min-h-full items-center justify-center p-2.5 sm:p-4 text-center">
+            <div className="bg-white border border-slate-200 rounded-lg max-w-4xl w-full p-4 sm:p-6 shadow-2xl animate-in zoom-in-95 duration-200 my-auto text-left flex flex-col max-h-[calc(100dvh-2rem)] sm:max-h-[calc(100dvh-3.5rem)] overflow-hidden">
+              {/* Modal Header */}
+              <div className="flex items-center justify-between pb-3 border-b border-slate-100 shrink-0">
+                <div className="flex items-center gap-3 min-w-0">
+                  <div className="size-10 rounded-lg bg-primary-light text-primary flex items-center justify-center font-bold shrink-0">
+                    <ShieldCheck className="size-5" />
+                  </div>
+                  <div className="min-w-0">
+                    <h3 className="font-bold text-sm text-slate-900 truncate">Document Verification Inspector</h3>
+                    <p className="text-[11px] text-slate-400 font-mono truncate">Ref ID: {selectedDoc.applicationId}</p>
+                  </div>
                 </div>
-                <div>
-                  <h3 className="font-bold text-sm text-slate-900">Document Verification Inspector</h3>
-                  <p className="text-[11px] text-slate-400">Ref ID: {selectedDoc.applicationId}</p>
-                </div>
-              </div>
-
-              <button
-                onClick={() => setSelectedDoc(null)}
-                className="size-8 rounded-lg text-slate-400 hover:text-slate-600 hover:bg-slate-100 flex items-center justify-center cursor-pointer"
-              >
-                ✕
-              </button>
-            </div>
-
-            <div className="h-[42vh] min-h-72 overflow-hidden rounded-lg border border-slate-200 bg-slate-950 p-2">
-              {isImageDocument(selectedDoc) ? (
-                <img
-                  src={selectedDoc.viewUrl}
-                  alt={`Preview of ${selectedDoc.fileName}`}
-                  className="size-full object-contain"
-                />
-              ) : (
-                <iframe
-                  src={selectedDoc.viewUrl}
-                  title={`Preview of ${selectedDoc.fileName}`}
-                  className="size-full rounded border-0 bg-white"
-                />
-              )}
-            </div>
-
-            {/* Document Info Card */}
-            <div className="bg-slate-50 border border-slate-200/80 rounded-lg p-4 space-y-3">
-              <div className="grid grid-cols-2 gap-4 text-xs">
-                <div>
-                  <span className="text-slate-400 block text-[10px] uppercase font-bold">Applicant</span>
-                  <span className="font-bold text-slate-800">{selectedDoc.customerName}</span>
-                </div>
-
-                <div>
-                  <span className="text-slate-400 block text-[10px] uppercase font-bold">Service</span>
-                  <span className="font-bold text-primary">{selectedDoc.serviceTitle}</span>
-                </div>
-
-                <div>
-                  <span className="text-slate-400 block text-[10px] uppercase font-bold">Document Type</span>
-                  <span className="font-bold text-slate-700">{selectedDoc.docName}</span>
-                </div>
-
-                <div>
-                  <span className="text-slate-400 block text-[10px] uppercase font-bold">File Name</span>
-                  <span className="font-mono text-[11px] text-slate-700 truncate block">{selectedDoc.fileName}</span>
-                </div>
-              </div>
-
-              <div className="pt-2 border-t border-slate-200/60 flex items-center justify-between text-xs">
-                <span className="inline-flex items-center gap-1.5 text-emerald-700 bg-emerald-50 px-2.5 py-1 rounded-full text-[10px] font-bold border border-emerald-200">
-                  <CheckCircle2 className="size-3" />
-                  <span>Magic Byte Signature Verified</span>
-                </span>
-
-                <div className="flex items-center gap-3">
-                  <button
-                    type="button"
-                    onClick={() => downloadFile(selectedDoc.viewUrl, selectedDoc.fileName)}
-                    className="text-xs font-bold text-slate-600 hover:text-primary flex items-center gap-1 cursor-pointer"
-                    title="Download file to device"
-                  >
-                    <Download className="size-3" />
-                    <span>Download</span>
-                  </button>
-
-                  <a
-                    href={selectedDoc.viewUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="text-xs font-bold text-primary hover:underline flex items-center gap-1"
-                  >
-                    <span>Open Full File</span>
-                    <ExternalLink className="size-3" />
-                  </a>
-                </div>
-              </div>
-            </div>
-
-            {/* Modal Actions */}
-            <div className="flex items-center justify-between pt-2">
-              <div className="flex items-center gap-2">
-                <Button
-                  onClick={() => handleUpdateDocumentStatus(selectedDoc.id, "VERIFIED")}
-                  variant="primary"
-                  size="sm"
-                  className="font-bold text-xs py-2.5 px-4 cursor-pointer flex items-center gap-1.5"
-                >
-                  <CheckCircle2 className="size-4" />
-                  <span>Approve Document</span>
-                </Button>
 
                 <button
-                  onClick={() => handleUpdateDocumentStatus(selectedDoc.id, "REJECTED")}
-                  className="px-4 py-2.5 rounded-lg border border-red-200 text-red-600 hover:bg-red-50 font-bold text-xs flex items-center gap-1.5 cursor-pointer transition-colors"
+                  onClick={() => setSelectedDoc(null)}
+                  className="min-h-[44px] min-w-[44px] rounded-lg text-slate-400 hover:text-slate-600 hover:bg-slate-100 flex items-center justify-center cursor-pointer shrink-0 ml-2 touch-manipulation text-base"
+                  aria-label="Close inspector"
                 >
-                  <XCircle className="size-4" />
-                  <span>Reject & Raise Query</span>
+                  ✕
                 </button>
               </div>
 
-              <Button
-                onClick={() => setSelectedDoc(null)}
-                variant="outline"
-                size="sm"
-                className="text-xs font-bold"
-              >
-                Close
-              </Button>
+              {/* Scrollable Content (Preview + Metadata) */}
+              <div className="flex-1 overflow-y-auto min-h-0 overscroll-contain py-3 space-y-4 pr-0.5">
+                <div className="h-64 sm:h-72 md:h-80 shrink-0 overflow-hidden rounded-lg border border-slate-200 bg-slate-950 p-2">
+                  {isImageDocument(selectedDoc) ? (
+                    <img
+                      src={selectedDoc.viewUrl}
+                      alt={`Preview of ${selectedDoc.fileName}`}
+                      className="size-full object-contain"
+                    />
+                  ) : (
+                    <iframe
+                      src={selectedDoc.viewUrl}
+                      title={`Preview of ${selectedDoc.fileName}`}
+                      className="size-full rounded border-0 bg-white"
+                    />
+                  )}
+                </div>
+
+                {/* Document Info Card */}
+                <div className="bg-slate-50 border border-slate-200/80 rounded-lg p-3.5 sm:p-4 space-y-3 shrink-0">
+                  <div className="grid grid-cols-2 gap-4 text-xs">
+                    <div>
+                      <span className="text-slate-400 block text-[10px] uppercase font-bold">Applicant</span>
+                      <span className="font-bold text-slate-800">{selectedDoc.customerName}</span>
+                    </div>
+
+                    <div>
+                      <span className="text-slate-400 block text-[10px] uppercase font-bold">Service</span>
+                      <span className="font-bold text-primary">{selectedDoc.serviceTitle}</span>
+                    </div>
+
+                    <div>
+                      <span className="text-slate-400 block text-[10px] uppercase font-bold">Document Type</span>
+                      <span className="font-bold text-slate-700">{selectedDoc.docName}</span>
+                    </div>
+
+                    <div>
+                      <span className="text-slate-400 block text-[10px] uppercase font-bold">File Name</span>
+                      <span className="font-mono text-[11px] text-slate-700 truncate block">{selectedDoc.fileName}</span>
+                    </div>
+                  </div>
+
+                  <div className="pt-2 border-t border-slate-200/60 flex items-center justify-between text-xs">
+                    <span className="inline-flex items-center gap-1.5 text-emerald-700 bg-emerald-50 px-2.5 py-1 rounded-full text-[10px] font-bold border border-emerald-200">
+                      <CheckCircle2 className="size-3" />
+                      <span>Magic Byte Signature Verified</span>
+                    </span>
+
+                    <div className="flex items-center gap-3">
+                      <button
+                        type="button"
+                        onClick={() => downloadFile(selectedDoc.viewUrl, selectedDoc.fileName)}
+                        className="text-xs font-bold text-slate-600 hover:text-primary flex items-center gap-1 cursor-pointer"
+                        title="Download file to device"
+                      >
+                        <Download className="size-3" />
+                        <span>Download</span>
+                      </button>
+
+                      <a
+                        href={selectedDoc.viewUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="text-xs font-bold text-primary hover:underline flex items-center gap-1"
+                      >
+                        <span>Open Full File</span>
+                        <ExternalLink className="size-3" />
+                      </a>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              {/* Modal Actions */}
+              <div className="flex flex-col-reverse sm:flex-row sm:items-center justify-between gap-2.5 pt-3 border-t border-slate-100 shrink-0">
+                <Button
+                  onClick={() => setSelectedDoc(null)}
+                  variant="outline"
+                  size="sm"
+                  className="text-xs font-bold w-full sm:w-auto min-h-[44px]"
+                >
+                  Close
+                </Button>
+
+                <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 w-full sm:w-auto">
+                  {isVerificationLocked(selectedDoc.applicationStatus) ? (
+                    <div className="flex items-center justify-center gap-1.5 text-xs font-medium text-slate-500 px-3 py-2 bg-slate-100 rounded-lg min-h-[44px]">
+                      <Lock className="size-3.5 text-slate-400" />
+                      <span>Filing completed &bull; Read-only</span>
+                    </div>
+                  ) : selectedDoc.status === "VERIFIED" ? (
+                    <div className="flex items-center justify-between sm:justify-end gap-2">
+                      <span className="text-xs font-bold text-emerald-700 flex items-center gap-1">
+                        <CheckCircle2 className="size-4" /> Approved
+                      </span>
+                      <Button
+                        onClick={() => handleUpdateDocumentStatus(selectedDoc.id, "PENDING_REVIEW")}
+                        variant="outline"
+                        size="sm"
+                        className="text-xs font-semibold min-h-[44px] flex items-center gap-1.5"
+                      >
+                        <RotateCcw className="size-3.5" />
+                        <span>Revoke</span>
+                      </Button>
+                    </div>
+                  ) : selectedDoc.status === "REJECTED" || selectedDoc.status === "DEFECTIVE" ? (
+                    <div className="flex items-center justify-between sm:justify-end gap-2">
+                      <span className="text-xs font-bold text-red-600 flex items-center gap-1">
+                        <XCircle className="size-4" /> Rejected / Defective
+                      </span>
+                      <Button
+                        onClick={() => handleUpdateDocumentStatus(selectedDoc.id, "PENDING_REVIEW")}
+                        variant="outline"
+                        size="sm"
+                        className="text-xs font-semibold min-h-[44px] flex items-center gap-1.5"
+                      >
+                        <RotateCcw className="size-3.5" />
+                        <span>Undo Reject</span>
+                      </Button>
+                    </div>
+                  ) : (
+                    <>
+                      <button
+                        onClick={() => handleUpdateDocumentStatus(selectedDoc.id, "REJECTED")}
+                        className="px-3 sm:px-4 py-2 min-h-[44px] rounded-lg border border-red-200 text-red-600 hover:bg-red-50 font-bold text-xs flex items-center justify-center gap-1.5 cursor-pointer transition-colors touch-manipulation"
+                      >
+                        <XCircle className="size-4" />
+                        <span>Reject & Raise Query</span>
+                      </button>
+
+                      <Button
+                        onClick={() => handleUpdateDocumentStatus(selectedDoc.id, "VERIFIED")}
+                        variant="primary"
+                        size="sm"
+                        className="font-bold text-xs py-2 px-3 sm:px-4 min-h-[44px] cursor-pointer flex items-center justify-center gap-1.5 touch-manipulation"
+                      >
+                        <CheckCircle2 className="size-4" />
+                        <span>Approve Document</span>
+                      </Button>
+                    </>
+                  )}
+                </div>
+              </div>
             </div>
           </div>
         </div>

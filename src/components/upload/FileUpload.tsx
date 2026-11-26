@@ -28,7 +28,7 @@ export default function FileUpload({
   onView,
   onValidationError,
   allowedTypes = ["pdf", "png", "jpg", "jpeg"],
-  maxSizeMb = 5,
+  maxSizeMb = 10,
   maxSizeBytes,
   label,
   error,

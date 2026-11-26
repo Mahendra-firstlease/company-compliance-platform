@@ -31,7 +31,7 @@ export default function BaseOverlay({
   return (
     <div
       className={cn(
-        "fixed inset-0 z-50 flex items-center justify-center p-4",
+        "fixed inset-0 z-50 overflow-y-auto",
         className
       )}
       onClick={handleBackdropClick}
@@ -45,8 +45,10 @@ export default function BaseOverlay({
         aria-hidden="true"
       />
 
-      {/* Content */}
-      <div className="relative z-10 w-full">{children}</div>
+      {/* Content wrapper with proper vertical centering & scrolling */}
+      <div className="flex min-h-full items-center justify-center p-2.5 sm:p-4 text-center">
+        <div className="relative z-10 w-full text-left my-auto">{children}</div>
+      </div>
     </div>
   );
 }

@@ -7,7 +7,7 @@ import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import DynamicSection from "./DynamicSection";
 import Button from "@/components/common/Button";
-import { ShieldCheck, Loader2, Save, Lock, AlertCircle, AlertTriangle } from "lucide-react";
+import { ShieldCheck, Loader2, Lock, AlertCircle, AlertTriangle } from "lucide-react";
 import { notify } from "@/lib/notify";
 import { flattenFormErrors } from "../utils/flatten-form-errors";
 
@@ -55,12 +55,11 @@ export default function DynamicForm({
   const {
     control,
     handleSubmit,
-    getValues,
     reset,
     watch,
     setError,
     clearErrors,
-    formState: { errors, isDirty },
+    formState: { errors },
   } = useForm({
     resolver: zodResolver(dynamicSchema),
     defaultValues: initialValues || {},
@@ -69,70 +68,21 @@ export default function DynamicForm({
     shouldFocusError: true,
   });
 
-  // Restore saved draft on client mount (restores text fields + uploaded S3 file URLs)
-  React.useEffect(() => {
-    if (initializedRef.current) return;
-
-    let values = { ...(initialValues || {}) };
-    try {
-      const saved = localStorage.getItem(`draft_${config.serviceSlug}`);
-      if (saved) {
-        values = { ...values, ...JSON.parse(saved) };
-      }
-    } catch {
-      // Silently ignore parse errors
-    }
-
-    if (Object.keys(values).length > 0 || initialValues) {
-      reset(values, { keepErrors: false });
-      initializedRef.current = true;
-    }
-  }, [config.serviceSlug, reset, initialValues]);
-
-  // Real-time automatic draft auto-save on form value changes
   const formValues = watch();
 
+  // Sync initialValues once loaded from backend/profile
   React.useEffect(() => {
-    if (!isDirty) return;
-    const timeoutId = setTimeout(() => {
-      try {
-        const storageKey = `draft_${config.serviceSlug}`;
-        localStorage.setItem(storageKey, JSON.stringify(formValues));
-      } catch (err) {
-        // Silently ignore storage quota errors
-      }
-    }, 400);
-
-    return () => clearTimeout(timeoutId);
-  }, [formValues, isDirty, config.serviceSlug]);
-
-  const handleSaveDraft = () => {
-    try {
-      const currentData = getValues();
-      const storageKey = `draft_${config.serviceSlug}`;
-      localStorage.setItem(storageKey, JSON.stringify(currentData));
-      setSubmitErrorSummary([]);
-
-      notify.success({
-        title: "Draft Saved!",
-        description: "Your application progress and uploaded documents have been saved.",
-      });
-    } catch (err) {
-      setSubmitErrorSummary(["Could not write draft to local storage."]);
-      notify.error({
-        title: "Draft Save Error",
-        description: "Could not write draft to local storage.",
-      });
+    if (initializedRef.current) return;
+    if (initialValues && Object.keys(initialValues).length > 0) {
+      reset(initialValues, { keepErrors: false });
+      initializedRef.current = true;
     }
-  };
+  }, [reset, initialValues]);
 
   const handleFormSubmit = async (data: Record<string, any>) => {
     try {
       setSubmitErrorSummary([]);
-      console.log("Submitting form data:", data);
       await onSubmit(data);
-      // Clean up saved draft upon successful submission
-      localStorage.removeItem(`draft_${config.serviceSlug}`);
     } catch (err: any) {
       console.error("Submission error:", err);
       const message =
@@ -238,38 +188,31 @@ export default function DynamicForm({
       </div>
 
       {/* Form Submit & Action Controls */}
-      <div className="flex flex-col sm:flex-row items-center justify-between gap-4 pt-4 border-t border-slate-200">
-        <Button
-          type="button"
-          variant="outline"
-          onClick={handleSaveDraft}
-          disabled={isSubmitting || disabled}
-          className="w-full sm:w-auto text-xs font-bold flex items-center justify-center gap-2"
-        >
-          <Save className="size-4 text-slate-500" />
-          <span>Save Progress Draft</span>
-        </Button>
-
+      <div className="flex items-center justify-end gap-2.5 pt-4 border-t border-slate-200">
         <Button
           type="submit"
           variant="primary"
           disabled={isSubmitting || disabled}
-          className="w-full sm:w-auto text-xs font-bold flex items-center justify-center gap-2 px-6 py-3 cursor-pointer"
+          className="flex-1 sm:flex-initial text-xs font-bold flex items-center justify-center gap-1.5 px-4 sm:px-6 py-3 min-h-[44px] cursor-pointer touch-manipulation"
+          title={hasActiveQueries ? "Submit revised details to admin" : "Submit application for statutory review"}
         >
           {isSubmitting ? (
             <>
-              <Loader2 className="size-4 animate-spin" />
-              <span>Transmitting Documents...</span>
+              <Loader2 className="size-4 animate-spin shrink-0" />
+              <span className="sm:hidden">Submitting...</span>
+              <span className="hidden sm:inline">Transmitting Documents...</span>
             </>
           ) : hasActiveQueries ? (
             <>
-              <ShieldCheck className="size-4" />
-              <span>Submit Corrections to Admin</span>
+              <ShieldCheck className="size-4 shrink-0" />
+              <span className="sm:hidden">Submit Fixes</span>
+              <span className="hidden sm:inline">Submit Corrections to Admin</span>
             </>
           ) : (
             <>
-              <ShieldCheck className="size-4" />
-              <span>Submit Application for Statutory Review</span>
+              <ShieldCheck className="size-4 shrink-0" />
+              <span className="sm:hidden">Submit Filing</span>
+              <span className="hidden sm:inline">Submit Application for Statutory Review</span>
             </>
           )}
         </Button>

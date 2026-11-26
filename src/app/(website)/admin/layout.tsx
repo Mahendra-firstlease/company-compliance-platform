@@ -6,11 +6,12 @@ import {
   LayoutDashboard,
   ClipboardList,
   Briefcase,
-  DollarSign,
+  Tag,
   FolderOpen,
   Users,
   PhoneCall,
   BarChart3,
+  Settings,
 } from "lucide-react";
 import DashboardLayout, {
   SidebarItem,
@@ -30,10 +31,11 @@ export default function AdminRoutesLayout({
     { id: "users", label: "Users", icon: Users },
     { id: "applications", label: "Applications", icon: ClipboardList },
     { id: "services", label: "Services", icon: Briefcase },
-    { id: "pricing", label: "Pricing", icon: DollarSign },
+    { id: "pricing", label: "Promo Coupons", icon: Tag },
     { id: "documents", label: "Documents", icon: FolderOpen },
     { id: "crm", label: "CRM / Leads", icon: PhoneCall },
     { id: "analytics", label: "Analytics", icon: BarChart3 },
+    { id: "settings", label: "Settings", icon: Settings },
   ], []);
 
   // Map the active pathname back to the tab ID
@@ -58,9 +60,10 @@ export default function AdminRoutesLayout({
     if (activeTab === "users") return "Directory of registered clients, business profiles, and applied services.";
     if (activeTab === "applications") return "Verify documents, query cases, and issue licenses.";
     if (activeTab === "services") return "Configure statutory corporate filing products catalog.";
-    if (activeTab === "pricing") return "Setup government filing fees and professional margins.";
+    if (activeTab === "pricing") return "Create and manage customer checkout promo codes and discount rules.";
     if (activeTab === "documents") return "Inspect customer whitelisted PDF files queue.";
     if (activeTab === "crm") return "Manage leads, enquiries, and legal desk status logs.";
+    if (activeTab === "settings") return "Configure company GST billing, support contact, and admin security.";
     return "Filing statistics charts and executive capacity indices.";
   }, [activeTab]);
 

@@ -198,9 +198,9 @@ export default function AdminCrmPage() {
           </p>
         </div>
 
-        <Button variant="primary" size="sm" className="text-xs font-bold flex items-center gap-1.5 shrink-0">
+        {/* <Button variant="primary" size="sm" className="text-xs font-bold flex items-center gap-1.5 shrink-0">
           <Plus size={14} /> Add New Lead
-        </Button>
+        </Button> */}
       </div>
 
       {/* Funnel KPI Cards */}
@@ -420,15 +420,15 @@ export default function AdminCrmPage() {
                         href={`https://wa.me/${lead.phone.replace(/[^0-9]/g, "")}`}
                         target="_blank"
                         rel="noopener noreferrer"
-                        className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold rounded-lg text-xs shadow-xs active:scale-95 transition-all"
+                        className="inline-flex items-center gap-1.5 px-3.5 py-2 min-h-[44px] bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold rounded-lg text-xs shadow-xs active:scale-95 transition-all touch-manipulation"
                       >
-                        <MessageSquare size={13} className="text-white" /> WhatsApp
+                        <MessageSquare size={14} className="text-white" /> WhatsApp
                       </a>
                       <Button
                         variant="outline"
                         size="sm"
                         onClick={() => handleManageLeadModal(lead)}
-                        className="text-xs font-bold py-1.5 px-3 min-h-[36px]"
+                        className="text-xs font-bold px-3.5 min-h-[44px] touch-manipulation cursor-pointer"
                       >
                         Manage Lead
                       </Button>

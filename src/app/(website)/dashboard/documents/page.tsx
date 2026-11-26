@@ -189,58 +189,61 @@ export default function UserDocumentsVaultPage() {
         </div>
       </div>
 
-      {/* Filter & Search Bar */}
-      <div className="flex flex-col gap-4">
-        <div className="flex flex-col sm:flex-row sm:items-center gap-4">
-          <div className="w-full sm:w-80">
-            <SearchBar
-              value={searchTerm}
-              onChange={setSearchTerm}
-              placeholder="Search by file name, doc type or ref ID..."
-              size="sm"
-              fullWidth={true}
+      {/* Unified Filter, Search, Vault Grid & Pagination Container */}
+      <div className="bg-white border border-slate-200/80 rounded-lg shadow-2xs overflow-hidden">
+        <div className="flex flex-col gap-3 p-3 sm:p-4 border-b border-slate-100 bg-slate-50/40">
+          <div className="flex flex-col sm:flex-row sm:items-center gap-3">
+            <div className="w-full sm:w-80">
+              <SearchBar
+                value={searchTerm}
+                onChange={setSearchTerm}
+                placeholder="Search by file name, doc type or ref ID..."
+                size="sm"
+                fullWidth={true}
+              />
+            </div>
+
+            <TablePaginationToolbar
+              pageSize={pageSize}
+              pageIndex={pageIndex}
+              totalPages={totalPages}
+              pageSizeOptions={pageSizeOptions}
+              onPageSizeChange={setPageSize}
+              onPageChange={setPageIndex}
+              className="sm:ml-auto"
             />
           </div>
 
-          <TablePaginationToolbar
-            pageSize={pageSize}
-            pageIndex={pageIndex}
-            totalPages={totalPages}
-            pageSizeOptions={pageSizeOptions}
-            onPageSizeChange={setPageSize}
-            onPageChange={setPageIndex}
-            className="sm:ml-auto"
-          />
+          <div className="flex items-center gap-1.5 bg-slate-100 p-1 rounded-lg w-full sm:w-auto sm:self-start overflow-x-auto scrollbar-none">
+            {[
+              { label: "All Files", value: "ALL" },
+              { label: "Identity Proofs", value: "IDENTITY" },
+              { label: "Business Proofs", value: "BUSINESS" },
+              { label: "Verified Certificates", value: "VERIFIED" },
+            ].map((tab) => (
+              <button
+                key={tab.value}
+                onClick={() => setCategoryFilter(tab.value)}
+                className={`px-3.5 py-2 sm:py-1.5 min-h-[40px] sm:min-h-0 rounded-md text-xs font-bold transition-all cursor-pointer whitespace-nowrap touch-manipulation ${
+                  categoryFilter === tab.value
+                    ? "bg-white text-primary shadow-2xs"
+                    : "text-slate-600 hover:text-slate-900"
+                }`}
+              >
+                {tab.label}
+              </button>
+            ))}
+          </div>
         </div>
 
-        <div className="flex items-center gap-1.5 bg-slate-200/70 p-1 rounded-lg w-full sm:w-auto overflow-x-auto scrollbar-none">
-          {[
-            { label: "All Files", value: "ALL" },
-            { label: "Identity Proofs", value: "IDENTITY" },
-            { label: "Business Proofs", value: "BUSINESS" },
-            { label: "Verified Certificates", value: "VERIFIED" },
-          ].map((tab) => (
-            <button
-              key={tab.value}
-              onClick={() => setCategoryFilter(tab.value)}
-              className={`px-3.5 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer whitespace-nowrap ${
-                categoryFilter === tab.value
-                  ? "bg-white text-primary shadow-2xs"
-                  : "text-slate-600 hover:text-slate-900"
-              }`}
-            >
-              {tab.label}
-            </button>
-          ))}
-        </div>
-      </div>
-
-      {/* Vault Grid */}
-      {isLoading ? (
-        <ServicesGridSkeleton count={6} />
-      ) : filteredDocuments.length > 0 ? (
-        <div className="space-y-4">
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+        {/* Vault Grid */}
+        {isLoading ? (
+          <div className="p-4">
+            <ServicesGridSkeleton count={6} />
+          </div>
+        ) : filteredDocuments.length > 0 ? (
+          <div>
+            <div className="p-4 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
           {paginatedDocuments.map((doc) => (
             <div
               key={doc.id}
@@ -341,7 +344,7 @@ export default function UserDocumentsVaultPage() {
                   )}
 
                   <Link
-                    href={`/applications/${doc.serviceSlug}`}
+                    href={`/applications/${doc.serviceSlug}?id=${encodeURIComponent(doc.applicationId)}`}
                     className="p-1.5 rounded-lg border border-slate-200 text-slate-600 hover:bg-slate-100 transition-colors cursor-pointer inline-flex items-center justify-center"
                     title="Open application workspace"
                   >
@@ -359,195 +362,201 @@ export default function UserDocumentsVaultPage() {
           />
         </div>
       ) : (
-        <Card>
-          <CardContent className="p-12 text-center space-y-4">
-            <div className="size-12 rounded-lg bg-primary-light border border-primary-border text-primary flex items-center justify-center mx-auto">
-              <FileCheck2 className="size-6" />
-            </div>
-            <h3 className="text-base font-bold text-slate-900">
-              No Documents in Vault
-            </h3>
-            <p className="text-xs text-slate-500 max-w-sm mx-auto">
-              {searchTerm
-                ? "No vaulted documents match your search parameters."
-                : "Complete a statutory application workspace to register your identity and business documents."}
-            </p>
-            <Link href="/services">
-              <Button
-                variant="primary"
-                size="sm"
-                className="font-bold text-xs py-2.5 px-5 cursor-pointer"
-              >
-                Browse Statutory Services
-              </Button>
-            </Link>
-          </CardContent>
-        </Card>
+        <div className="p-12 text-center space-y-4">
+          <div className="size-12 rounded-lg bg-primary-light border border-primary-border text-primary flex items-center justify-center mx-auto">
+            <FileCheck2 className="size-6" />
+          </div>
+          <h3 className="text-base font-bold text-slate-900">
+            No Documents in Vault
+          </h3>
+          <p className="text-xs text-slate-500 max-w-sm mx-auto">
+            {searchTerm
+              ? "No vaulted documents match your search parameters."
+              : "Complete a statutory application workspace to register your identity and business documents."}
+          </p>
+          <Link href="/services">
+            <Button
+              variant="primary"
+              size="sm"
+              className="font-bold text-xs py-2.5 px-5 min-h-[44px] sm:min-h-9 cursor-pointer touch-manipulation"
+            >
+              Browse Statutory Services
+            </Button>
+          </Link>
+        </div>
       )}
+      </div>
 
       {/* Document Inspector Modal */}
       {selectedDoc && (
-        <div className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white border border-slate-200 rounded-lg max-w-lg w-full p-6 space-y-6 shadow-2xl animate-in zoom-in-95 duration-200">
-            <div className="flex items-center justify-between pb-4 border-b border-slate-100">
-              <div className="flex items-center gap-3">
-                <div className="size-10 rounded-lg bg-primary-light text-primary flex items-center justify-center font-bold">
-                  <ShieldCheck className="size-5" />
+        <div className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-xs overflow-y-auto">
+          <div className="flex min-h-full items-center justify-center p-2.5 sm:p-4 text-center">
+            <div className="bg-white border border-slate-200 rounded-lg max-w-lg w-full p-4 sm:p-6 shadow-2xl animate-in zoom-in-95 duration-200 my-auto text-left flex flex-col max-h-[calc(100dvh-2rem)] sm:max-h-[calc(100dvh-3.5rem)] overflow-hidden">
+              <div className="flex items-center justify-between pb-3 border-b border-slate-100 shrink-0">
+                <div className="flex items-center gap-3 min-w-0">
+                  <div className="size-10 rounded-lg bg-primary-light text-primary flex items-center justify-center font-bold shrink-0">
+                    <ShieldCheck className="size-5" />
+                  </div>
+                  <div className="min-w-0">
+                    <h3 className="font-bold text-sm text-slate-900 truncate">
+                      Vault Document Preview
+                    </h3>
+                    <p className="text-[11px] text-slate-400 font-mono truncate">
+                      Ref ID: {selectedDoc.applicationId}
+                    </p>
+                  </div>
                 </div>
-                <div>
-                  <h3 className="font-bold text-sm text-slate-900">
-                    Vault Document Preview
-                  </h3>
-                  <p className="text-[11px] text-slate-400">
-                    Ref ID: {selectedDoc.applicationId}
-                  </p>
-                </div>
-              </div>
 
-              <button
-                onClick={() => setSelectedDoc(null)}
-                className="size-8 rounded-lg text-slate-400 hover:text-slate-600 hover:bg-slate-100 flex items-center justify-center cursor-pointer"
-              >
-                ✕
-              </button>
-            </div>
-
-            <div className="h-72 overflow-hidden rounded-lg border border-slate-200 bg-slate-950">
-              {selectedDoc.fileUrl ? (
-                /\.(png|jpe?g|webp)$/i.test(selectedDoc.fileName) ? (
-                  <img
-                    src={viewUrl(selectedDoc.fileUrl)}
-                    alt={`Preview of ${selectedDoc.fileName}`}
-                    className="size-full object-contain"
-                  />
-                ) : (
-                  <object
-                    data={viewUrl(selectedDoc.fileUrl)}
-                    type="application/pdf"
-                    className="size-full rounded"
-                  >
-                    <iframe
-                      src={viewUrl(selectedDoc.fileUrl)}
-                      title={`Preview of ${selectedDoc.fileName}`}
-                      className="size-full border-0 bg-white"
-                    >
-                      <div className="flex size-full flex-col items-center justify-center gap-2 p-6 text-center text-slate-300">
-                        <FileText className="size-8 text-primary" />
-                        <p className="text-xs font-semibold">
-                          Inline preview not supported by your browser.
-                        </p>
-                        <a
-                          href={viewUrl(selectedDoc.fileUrl)}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="text-xs font-bold text-primary underline"
-                        >
-                          Open document in new tab
-                        </a>
-                      </div>
-                    </iframe>
-                  </object>
-                )
-              ) : (
-                <div className="flex size-full flex-col items-center justify-center gap-2 text-center text-slate-300">
-                  <FileText className="size-8" />
-                  <p className="text-xs font-semibold">
-                    A preview is not available for this file.
-                  </p>
-                </div>
-              )}
-            </div>
-
-            <div className="bg-slate-50 border border-slate-200/80 rounded-lg p-4 space-y-3 text-xs">
-              <div>
-                <span className="text-slate-400 text-[10px] uppercase font-bold block">
-                  Document Type
-                </span>
-                <span className="font-bold text-slate-900">
-                  {selectedDoc.docName}
-                </span>
-              </div>
-
-              <div>
-                <span className="text-slate-400 text-[10px] uppercase font-bold block">
-                  Original File Name
-                </span>
-                <span className="font-mono text-primary font-bold">
-                  {selectedDoc.fileName}
-                </span>
-              </div>
-
-              <div>
-                <span className="text-slate-400 text-[10px] uppercase font-bold block">
-                  Statutory Filing
-                </span>
-                <span className="font-bold text-slate-800">
-                  {selectedDoc.serviceTitle}
-                </span>
-              </div>
-
-              <div className="pt-2 border-t border-slate-200/60 flex items-center justify-between">
-                <span className="text-emerald-700 bg-emerald-50 px-2.5 py-1 rounded-full text-[10px] font-bold border border-emerald-200 flex items-center gap-1">
-                  <CheckCircle2 className="size-3" />
-                  <span>Magic Byte Verified</span>
-                </span>
-
-                <span className="text-slate-400 text-[10px] font-semibold">
-                  Uploaded: {selectedDoc.uploadedAt}
-                </span>
-              </div>
-            </div>
-
-            <div className="flex items-center justify-between pt-2">
-              <Link
-                href={`/applications/${selectedDoc.serviceSlug}`}
-                className="inline-flex items-center justify-center h-9 px-4 py-2 text-xs font-bold text-primary bg-white border border-primary rounded-md hover:bg-primary-light transition-colors"
-              >
-                Open Workspace
-              </Link>
-              <div className="flex items-center gap-2">
-                {selectedDoc.fileUrl && (
-                  <>
-                    <Button
-                      type="button"
-                      variant="primary"
-                      size="sm"
-                      className="text-xs font-bold"
-                      leftIcon={<Download className="size-3.5" />}
-                      onClick={() =>
-                        downloadFile(
-                          selectedDoc.rawUrl || selectedDoc.fileUrl!,
-                          selectedDoc.source === "ADMIN"
-                            ? certificateDownloadName(
-                                selectedDoc.serviceTitle,
-                                selectedDoc.docName,
-                              )
-                            : selectedDoc.fileName?.toLowerCase().endsWith(".pdf")
-                              ? selectedDoc.fileName
-                              : `${selectedDoc.docName}.pdf`,
-                        )
-                      }
-                    >
-                      Download
-                    </Button>
-                    <a
-                      href={viewUrl(selectedDoc.fileUrl)}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="inline-flex items-center justify-center h-9 px-4 py-2 text-xs font-bold text-primary bg-white border border-primary rounded-md hover:bg-primary-light transition-colors"
-                    >
-                      Open full file
-                    </a>
-                  </>
-                )}
-                <Button
+                <button
                   onClick={() => setSelectedDoc(null)}
-                  variant="outline"
-                  size="sm"
-                  className="text-xs font-bold"
+                  className="size-8 rounded-lg text-slate-400 hover:text-slate-600 hover:bg-slate-100 flex items-center justify-center cursor-pointer shrink-0 ml-2"
+                  aria-label="Close document preview"
                 >
-                  Close
-                </Button>
+                  ✕
+                </button>
+              </div>
+
+              {/* Scrollable Document Content */}
+              <div className="flex-1 overflow-y-auto min-h-0 overscroll-contain py-3 space-y-4 pr-0.5">
+                <div className="h-56 sm:h-64 shrink-0 overflow-hidden rounded-lg border border-slate-200 bg-slate-950">
+                  {selectedDoc.fileUrl ? (
+                    /\.(png|jpe?g|webp)$/i.test(selectedDoc.fileName) ? (
+                      <img
+                        src={viewUrl(selectedDoc.fileUrl)}
+                        alt={`Preview of ${selectedDoc.fileName}`}
+                        className="size-full object-contain"
+                      />
+                    ) : (
+                      <object
+                        data={viewUrl(selectedDoc.fileUrl)}
+                        type="application/pdf"
+                        className="size-full rounded"
+                      >
+                        <iframe
+                          src={viewUrl(selectedDoc.fileUrl)}
+                          title={`Preview of ${selectedDoc.fileName}`}
+                          className="size-full border-0 bg-white"
+                        >
+                          <div className="flex size-full flex-col items-center justify-center gap-2 p-6 text-center text-slate-300">
+                            <FileText className="size-8 text-primary" />
+                            <p className="text-xs font-semibold">
+                              Inline preview not supported by your browser.
+                            </p>
+                            <a
+                              href={viewUrl(selectedDoc.fileUrl)}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="text-xs font-bold text-primary underline"
+                            >
+                              Open document in new tab
+                            </a>
+                          </div>
+                        </iframe>
+                      </object>
+                    )
+                  ) : (
+                    <div className="flex size-full flex-col items-center justify-center gap-2 text-center text-slate-300">
+                      <FileText className="size-8" />
+                      <p className="text-xs font-semibold">
+                        A preview is not available for this file.
+                      </p>
+                    </div>
+                  )}
+                </div>
+
+                <div className="bg-slate-50 border border-slate-200/80 rounded-lg p-3.5 sm:p-4 space-y-3 text-xs shrink-0">
+                  <div>
+                    <span className="text-slate-400 text-[10px] uppercase font-bold block">
+                      Document Type
+                    </span>
+                    <span className="font-bold text-slate-900">
+                      {selectedDoc.docName}
+                    </span>
+                  </div>
+
+                  <div>
+                    <span className="text-slate-400 text-[10px] uppercase font-bold block">
+                      Original File Name
+                    </span>
+                    <span className="font-mono text-primary font-bold">
+                      {selectedDoc.fileName}
+                    </span>
+                  </div>
+
+                  <div>
+                    <span className="text-slate-400 text-[10px] uppercase font-bold block">
+                      Statutory Filing
+                    </span>
+                    <span className="font-bold text-slate-800">
+                      {selectedDoc.serviceTitle}
+                    </span>
+                  </div>
+
+                  <div className="pt-2 border-t border-slate-200/60 flex items-center justify-between">
+                    <span className="text-emerald-700 bg-emerald-50 px-2.5 py-1 rounded-full text-[10px] font-bold border border-emerald-200 flex items-center gap-1">
+                      <CheckCircle2 className="size-3" />
+                      <span>Magic Byte Verified</span>
+                    </span>
+
+                    <span className="text-slate-400 text-[10px] font-semibold">
+                      Uploaded: {selectedDoc.uploadedAt}
+                    </span>
+                  </div>
+                </div>
+              </div>
+
+              {/* Action Buttons */}
+              <div className="flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-slate-100 shrink-0">
+                <Link
+                  href={`/applications/${selectedDoc.serviceSlug}?id=${encodeURIComponent(selectedDoc.applicationId)}`}
+                  className="inline-flex items-center justify-center h-9 px-3 sm:px-4 py-2 text-xs font-bold text-primary bg-white border border-primary rounded-md hover:bg-primary-light transition-colors"
+                >
+                  Open Workspace
+                </Link>
+                <div className="flex items-center gap-2">
+                  {selectedDoc.fileUrl && (
+                    <>
+                      <Button
+                        type="button"
+                        variant="primary"
+                        size="sm"
+                        className="text-xs font-bold"
+                        leftIcon={<Download className="size-3.5" />}
+                        onClick={() =>
+                          downloadFile(
+                            selectedDoc.rawUrl || selectedDoc.fileUrl!,
+                            selectedDoc.source === "ADMIN"
+                              ? certificateDownloadName(
+                                  selectedDoc.serviceTitle,
+                                  selectedDoc.docName,
+                                )
+                              : selectedDoc.fileName?.toLowerCase().endsWith(".pdf")
+                                ? selectedDoc.fileName
+                                : `${selectedDoc.docName}.pdf`,
+                          )
+                        }
+                      >
+                        Download
+                      </Button>
+                      <a
+                        href={viewUrl(selectedDoc.fileUrl)}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center justify-center h-9 px-3 sm:px-4 py-2 text-xs font-bold text-primary bg-white border border-primary rounded-md hover:bg-primary-light transition-colors"
+                      >
+                        Open full file
+                      </a>
+                    </>
+                  )}
+                  <Button
+                    onClick={() => setSelectedDoc(null)}
+                    variant="outline"
+                    size="sm"
+                    className="text-xs font-bold"
+                  >
+                    Close
+                  </Button>
+                </div>
               </div>
             </div>
           </div>

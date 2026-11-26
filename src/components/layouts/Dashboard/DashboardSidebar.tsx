@@ -3,10 +3,11 @@
 import React from "react";
 import { cn } from "@/lib/utils";
 import Link from "next/link";
-import { ChevronLeft, ChevronRight, LogOut, Home } from "lucide-react";
+import { ChevronLeft, ChevronRight, LogOut, Home, X } from "lucide-react";
 import { SidebarItem } from "@/types/sidebar";
 import { signOut } from "next-auth/react";
 import { notify } from "@/lib/notify";
+import CompanyLogo from "@/components/common/CompanyLogo";
 
 interface DashboardSidebarProps {
   menuItems: SidebarItem[];
@@ -33,31 +34,43 @@ export default function DashboardSidebar({
         title: "Signing out...",
         description: "Clearing session data.",
       });
-      await signOut({ callbackUrl: "/" });
-      notify.success({
-        title: "Signed Out",
-        description: "You have been logged out successfully.",
-      });
+      await signOut({ redirect: false });
+      window.location.href = "/";
     } catch (err) {
       console.error("Logout error:", err);
+      notify.error({
+        title: "Sign Out Failed",
+        description: "Unable to complete sign out. Please check your connection.",
+      });
     }
   };
 
   return (
     <aside
       className={cn(
-        "bg-white border-r border-slate-200 shrink-0 z-20 flex flex-col justify-between overflow-x-hidden",
-        // Mobile classes
-        mobileMenuOpen
-          ? "fixed top-16 inset-x-0 bottom-0 bg-white min-h-[calc(100vh-64px)] w-full block z-30"
-          : "hidden lg:flex",
-        // Desktop collapsed/expanded classes
-        !mobileMenuOpen &&
-          (isCollapsed
-            ? "w-16 sticky top-16 h-[calc(100vh-64px)]"
-            : "w-64 sticky top-16 h-[calc(100vh-64px)]")
+        "bg-white flex flex-col justify-between overflow-x-hidden",
+        // Mobile Drawer Classes (Slide-in from left with smooth transition)
+        "fixed inset-y-0 left-0 z-50 w-72 max-w-[85vw] shadow-2xl transition-transform duration-300 ease-in-out",
+        mobileMenuOpen ? "translate-x-0" : "-translate-x-full",
+        // Desktop Static Sidebar Classes
+        "lg:static lg:z-20 lg:translate-x-0 lg:shadow-none lg:border-r lg:border-slate-200 lg:shrink-0",
+        isCollapsed
+          ? "lg:w-16 lg:sticky lg:top-16 lg:h-[calc(100vh-64px)]"
+          : "lg:w-64 lg:sticky lg:top-16 lg:h-[calc(100vh-64px)]"
       )}
     >
+      {/* Mobile Drawer Header with Close Button */}
+      <div className="flex items-center justify-between p-4 border-b border-slate-100 lg:hidden shrink-0">
+        <CompanyLogo priority={false} />
+        <button
+          onClick={onCloseMobileMenu}
+          className="size-9 rounded-lg text-slate-400 hover:text-slate-600 hover:bg-slate-100 flex items-center justify-center cursor-pointer min-h-[44px] min-w-[44px]"
+          aria-label="Close navigation drawer"
+        >
+          <X size={18} />
+        </button>
+      </div>
+
       {/* Top: Menu Items */}
       <div
         className={cn(

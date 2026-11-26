@@ -261,7 +261,7 @@ export function SelectItem({ className, value, children }: SelectItemProps) {
       type="button"
       onClick={() => context.onValueChange?.(value)}
       className={cn(
-        "w-full flex items-center justify-between rounded-md px-3 py-2 text-xs font-semibold transition-all cursor-pointer text-left",
+        "w-full flex items-center justify-between rounded-md px-3 py-2.5 text-xs font-semibold min-h-[42px] transition-all cursor-pointer text-left",
         isSelected
           ? "bg-primary text-white shadow-xs"
           : "text-slate-600 hover:bg-slate-50 hover:text-slate-900",

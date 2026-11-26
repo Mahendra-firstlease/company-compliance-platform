@@ -88,7 +88,7 @@ export async function processSingleFileUpload(
   file: File,
   docName: string,
   allowedTypes: string[] = ["pdf", "png", "jpg", "jpeg"],
-  maxSizeMb: number = 5,
+  maxSizeMb: number = 10,
   applicationId?: string,
   convertToPdf = false,
 ): Promise<UploadedFile> {

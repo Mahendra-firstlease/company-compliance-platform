@@ -56,10 +56,53 @@ export async function GET(request: Request) {
       orderBy: {
         createdAt: "desc",
       },
-      include: {
-        documents: true,
-        assignedExecutive: true,
-        certificates: true,
+      select: {
+        id: true,
+        userId: true,
+        serviceId: true,
+        serviceSlug: true,
+        serviceTitle: true,
+        status: true,
+        customerName: true,
+        customerPhone: true,
+        address: true,
+        formData: true,
+        assignedExecutiveId: true,
+        queryText: true,
+        governmentFee: true,
+        professionalFee: true,
+        totalFee: true,
+        createdAt: true,
+        updatedAt: true,
+        documents: {
+          select: {
+            id: true,
+            applicationId: true,
+            userId: true,
+            docName: true,
+            fileName: true,
+            fileUrl: true,
+            fileSize: true,
+            fileType: true,
+            status: true,
+            createdAt: true,
+          },
+        },
+        assignedExecutive: {
+          select: {
+            name: true,
+          },
+        },
+        certificates: {
+          select: {
+            id: true,
+            applicationId: true,
+            userId: true,
+            certificateName: true,
+            certificateUrl: true,
+            issuedDate: true,
+          },
+        },
       },
     });
 
@@ -113,6 +156,17 @@ export async function POST(request: Request) {
       );
     }
 
+    const session = await getServerSession(authOptions);
+    const callerId = (session?.user as any)?.id as string | undefined;
+    const isCallerAdmin = (session?.user as any)?.role === "ADMIN";
+
+    if (!session || !session.user || !callerId) {
+      return NextResponse.json(
+        { error: "Unauthorized: Authentication required." },
+        { status: 401 },
+      );
+    }
+
     const body = await request.json();
     const validation = createApplicationSchema.safeParse(body);
 
@@ -121,81 +175,27 @@ export async function POST(request: Request) {
     }
 
     const payload = validation.data;
-    const session = await getServerSession(authOptions);
 
-    let targetUser: any = null;
-    const callerId = (session?.user as any)?.id;
-    const isCallerAdmin = (session?.user as any)?.role === "ADMIN";
-
-    if (payload.userId) {
-      if (callerId && !isCallerAdmin && payload.userId !== callerId) {
-        return NextResponse.json(
-          { error: "Forbidden: You cannot create applications on behalf of another user." },
-          { status: 403 }
-        );
-      }
-      targetUser = await prisma.user.findUnique({
-        where: { id: payload.userId },
-      });
+    if (payload.userId && !isCallerAdmin && payload.userId !== callerId) {
+      return NextResponse.json(
+        { error: "Forbidden: You cannot create applications on behalf of another user." },
+        { status: 403 },
+      );
     }
 
-    if (!targetUser && session?.user?.email) {
-      targetUser = await prisma.user.findUnique({
-        where: { email: session.user.email },
-      });
-    }
+    const finalUserId = isCallerAdmin && payload.userId ? payload.userId : callerId;
 
-    if (!targetUser && payload.userEmail) {
-      targetUser = await prisma.user.findUnique({
-        where: { email: payload.userEmail },
-      });
-    }
-
-    if (!targetUser && payload.customerPhone) {
-      targetUser = await prisma.user.findFirst({
-        where: { phone: payload.customerPhone },
-      });
-    }
-
-    if (!targetUser) {
-      targetUser = await prisma.user.upsert({
-        where: { email: "guest@complianceportalindia.com" },
-        update: {},
-        create: {
-          id: "guest-user",
-          name: payload.customerName || "Guest User",
-          email: "guest@complianceportalindia.com",
-          phone: payload.customerPhone || "0000000000",
-          role: "CLIENT",
-        },
-      });
-    }
-
-    const finalUserId = targetUser.id;
-
-    let targetService = await prisma.service.findFirst({
-      where: {
-        OR: [{ slug: payload.serviceSlug }],
-      },
+    const targetService = await prisma.service.findFirst({
+      where: { slug: payload.serviceSlug },
     });
 
     if (!targetService) {
-      targetService = await prisma.service.create({
-        data: {
-          id: payload.serviceSlug || `service-${Date.now()}`,
-          slug: payload.serviceSlug,
-          title: payload.serviceTitle || "Statutory Service",
-          shortDescription:
-            payload.serviceTitle || "Statutory Service Application",
-          description: payload.serviceTitle || "Statutory Service Application",
-          image: "/images/services/incorporation.jpg",
-          price: payload.totalFee,
-          governmentFee: payload.governmentFee || 1000,
-          professionalFee: payload.professionalFee || 1999,
-          duration: "5-7 Days",
-        },
-      });
+      return NextResponse.json(
+        { error: "Requested compliance service was not found." },
+        { status: 404 },
+      );
     }
+
     const rawFormData =
       (payload as any).formData && typeof (payload as any).formData === "object"
         ? ((payload as any).formData as Record<string, any>)
@@ -206,7 +206,14 @@ export async function POST(request: Request) {
       ...(payload.uploadedDocs ? { _uploadedDocs: payload.uploadedDocs } : {}),
     };
 
-    // Save new client service application in MySQL Database
+    // Only admins may specify a custom initial status; client filings always start as PAYMENT_PENDING
+    // and are promoted to PAYMENT_CONFIRMED exclusively by /api/verify-payment after HMAC verification.
+    const initialStatus: ApplicationStatus =
+      isCallerAdmin && payload.status
+        ? (payload.status as ApplicationStatus)
+        : "PAYMENT_PENDING";
+
+    // Save new client service application in MySQL Database using authoritative service pricing
     const newApp = await prisma.application.create({
       data: {
         id:
@@ -215,16 +222,15 @@ export async function POST(request: Request) {
         userId: finalUserId,
         serviceId: targetService.id,
         serviceSlug: targetService.slug,
-        serviceTitle: targetService.title || payload.serviceTitle,
-        status: (payload.status as ApplicationStatus) || "DOCUMENTS_PENDING",
+        serviceTitle: targetService.title,
+        status: initialStatus,
         customerName: payload.customerName,
         customerPhone: payload.customerPhone,
         address: payload.address || "",
         formData: formDataPayload,
-        governmentFee: payload.governmentFee || targetService.governmentFee,
-        professionalFee:
-          payload.professionalFee || targetService.professionalFee,
-        totalFee: payload.totalFee || targetService.price,
+        governmentFee: targetService.governmentFee,
+        professionalFee: targetService.professionalFee,
+        totalFee: targetService.price,
       },
     });
 
@@ -238,7 +244,7 @@ export async function POST(request: Request) {
             title: "Application Submitted",
             message: `Your ${newApp.serviceTitle} filing application (Ref: ${newApp.id}) has been created successfully.`,
             type: "INFO",
-            link: `/applications/${newApp.serviceSlug}`,
+            link: `/applications/${newApp.serviceSlug}?id=${encodeURIComponent(newApp.id)}`,
           },
         });
 

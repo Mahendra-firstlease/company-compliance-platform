@@ -82,7 +82,7 @@ export async function POST(request: Request) {
     const sanitized = sanitizeFilename(file.name);
     const metaCheck = validateUploadMetadata(sanitized, file.size, {
       allowedExtensions: ["pdf", "png", "jpg", "jpeg", "webp"],
-      maxSizeMb: 5,
+      maxSizeMb: 10,
     });
     if (!metaCheck.isValid) {
       console.warn("⚠️ [SERVER UPLOAD REJECT - METADATA]:", metaCheck.error);

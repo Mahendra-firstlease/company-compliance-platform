@@ -363,7 +363,7 @@ export default function UserDashboardPage() {
                             </Button>
                           )}
 
-                          <Link href={`/applications/${c.serviceSlug}`}>
+                          <Link href={`/applications/${c.serviceSlug}?id=${encodeURIComponent(c.id)}`}>
                             <Button
                               variant="outline"
                               size="sm"
@@ -383,7 +383,7 @@ export default function UserDashboardPage() {
                               Attached Verification Files ({uploadedDocEntries.length})
                             </span>
                             <Link
-                              href={`/applications/${c.serviceSlug}`}
+                              href={`/applications/${c.serviceSlug}?id=${encodeURIComponent(c.id)}`}
                               className="text-[11px] font-semibold text-primary hover:underline"
                             >
                               Open in Workspace &rarr;

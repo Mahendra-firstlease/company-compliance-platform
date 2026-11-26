@@ -32,7 +32,7 @@ export default function UploadDropzone({
   onFilesSelected,
   onValidationError,
   allowedTypes = ["pdf", "png", "jpg", "jpeg"],
-  maxSizeMb = 5,
+  maxSizeMb = 10,
   maxSizeBytes: maxSizeBytesProp,
   disabled = false,
   multiple = false,

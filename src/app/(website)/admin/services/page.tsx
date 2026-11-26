@@ -477,7 +477,7 @@ function ComprehensiveServiceEditor({ service, onBack, onSaveSuccess }: Comprehe
               <span className="text-xs text-slate-500 font-normal">Statutory fees and commercial pricing</span>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               {/* Government Fee */}
               <div className="space-y-1">
                 <label htmlFor="service-govt-fee-input" className="block text-xs font-semibold text-slate-700">
@@ -520,27 +520,6 @@ function ComprehensiveServiceEditor({ service, onBack, onSaveSuccess }: Comprehe
                   />
                 </div>
                 <span className="text-xs text-slate-500 block leading-normal mt-1">Compliance drafting and legal margin</span>
-              </div>
-
-              {/* Original Strikethrough Price */}
-              <div className="space-y-1">
-                <label htmlFor="service-orig-price-input" className="block text-xs font-semibold text-slate-700">
-                  Original / Strikethrough Price (Optional)
-                </label>
-                <div className="relative">
-                  <span className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-500 text-xs font-bold pointer-events-none">₹</span>
-                  <input
-                    id="service-orig-price-input"
-                    type="number"
-                    min="0"
-                    step="1"
-                    value={origPrice}
-                    onChange={(e) => setOrigPrice(e.target.value)}
-                    className="w-full text-xs pl-7 pr-3 py-2 rounded-lg border border-slate-200 bg-white font-mono font-medium text-slate-700 outline-none focus:border-primary focus:ring-1 focus:ring-primary tabular-nums"
-                    placeholder="Optional MRP"
-                  />
-                </div>
-                <span className="text-xs text-slate-500 block leading-normal mt-1">Shows discount badge on client card</span>
               </div>
             </div>
 
@@ -592,7 +571,7 @@ function ComprehensiveServiceEditor({ service, onBack, onSaveSuccess }: Comprehe
                   htmlFor="service-featured-toggle"
                   className={`flex items-start gap-3 p-3 rounded-lg border text-xs cursor-pointer select-none transition-colors ${
                     isFeatured
-                      ? "bg-indigo-50/70 border-indigo-300 text-indigo-950"
+                      ? "bg-primary-light/70 border-primary/40 text-primary"
                       : "bg-white hover:bg-slate-50 border-slate-200 text-slate-800"
                   }`}
                 >
@@ -1054,8 +1033,6 @@ export default function AdminServicesPage() {
 
   const popularCount = services.filter((s) => s.popular).length;
   const featuredCount = services.filter((s) => s.featured).length;
-  const avgPrice =
-    services.length > 0 ? Math.round(services.reduce((a, b) => a + (b.price || 0), 0) / services.length) : 0;
 
   // Handle Save Success from Comprehensive Editor
   const handleEditorSaveSuccess = (updated: AdminServiceItem) => {
@@ -1096,11 +1073,6 @@ export default function AdminServicesPage() {
 
         {/* Action Controls & Metrics */}
         <div className="flex items-center gap-2.5 self-start md:self-center shrink-0">
-          <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg bg-emerald-50 border border-emerald-200 text-xs">
-            <span className="text-xs font-semibold text-emerald-800">Average Client Fee:</span>
-            <span className="font-bold text-emerald-900 font-mono tabular-nums">{formatCurrency(avgPrice)}</span>
-          </div>
-
           <Button
             variant="outline"
             size="sm"
@@ -1376,20 +1348,20 @@ export default function AdminServicesPage() {
                     <Link href={`/services/${service.slug}`} target="_blank">
                       <button
                         type="button"
-                        className="p-2 min-h-[36px] min-w-[36px] inline-flex items-center justify-center text-slate-500 hover:text-primary bg-slate-100 rounded-md transition-colors cursor-pointer"
+                        className="p-2 min-h-[44px] min-w-[44px] inline-flex items-center justify-center text-slate-500 hover:text-primary bg-slate-100 rounded-md transition-colors cursor-pointer touch-manipulation"
                         title="View live page"
                         aria-label={`View live page for ${service.title}`}
                       >
-                        <SquareArrowOutUpRight size={13} />
+                        <SquareArrowOutUpRight size={14} />
                       </button>
                     </Link>
                     <button
                       type="button"
                       onClick={() => setEditingService(service)}
                       aria-label={`Edit ${service.title}`}
-                      className="inline-flex items-center justify-center gap-1 px-3 py-1.5 min-h-[36px] text-primary bg-primary-light hover:bg-primary-light/80 border border-primary-border rounded-md font-bold text-xs cursor-pointer"
+                      className="inline-flex items-center justify-center gap-1.5 px-3 py-2 min-h-[44px] text-primary bg-primary-light hover:bg-primary-light/80 border border-primary-border rounded-md font-bold text-xs cursor-pointer touch-manipulation"
                     >
-                      <Edit3 size={11} />
+                      <Edit3 size={13} />
                       <span>Edit</span>
                     </button>
                   </div>

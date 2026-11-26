@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useState, useEffect } from "react";
 import {
   DollarSign,
   Tag,
@@ -12,6 +12,7 @@ import {
   CheckCircle2,
   AlertCircle,
   ShoppingBag,
+  Loader2,
 } from "lucide-react";
 import Button from "@/components/common/Button";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
@@ -24,22 +25,57 @@ import TablePagination from "@/components/ui/TablePagination";
 import TablePaginationToolbar from "@/components/ui/TablePaginationToolbar";
 
 interface CouponItem {
+  id: string;
   code: string;
   discountType: "FLAT" | "PERCENTAGE";
   discountValue: number;
   minOrderValue: number;
-  status: "ACTIVE" | "EXPIRED";
+  status: "ACTIVE" | "INACTIVE" | "EXPIRED";
   usageCount: number;
 }
 
 export default function PricingConfigPage() {
   const modal = useModal();
-  const [coupons, setCoupons] = useState<CouponItem[]>([
-    { code: "STARTUP1000", discountType: "FLAT", discountValue: 1000, minOrderValue: 2999, status: "ACTIVE", usageCount: 42 },
-    { code: "COMPLIANCE20", discountType: "PERCENTAGE", discountValue: 20, minOrderValue: 4999, status: "ACTIVE", usageCount: 89 },
-    { code: "COMPLIANCE500", discountType: "FLAT", discountValue: 500, minOrderValue: 1499, status: "ACTIVE", usageCount: 124 },
-    { code: "FESTIVE15", discountType: "PERCENTAGE", discountValue: 15, minOrderValue: 1999, status: "EXPIRED", usageCount: 210 },
-  ]);
+  const [coupons, setCoupons] = useState<CouponItem[]>([]);
+  const [isLoadingCoupons, setIsLoadingCoupons] = useState(true);
+
+  useEffect(() => {
+    const fetchCoupons = async () => {
+      try {
+        const res = await fetch("/api/admin/coupons");
+        if (res.ok) {
+          const data = await res.json();
+          setCoupons(data);
+        }
+      } catch (err) {
+        console.error("Failed to fetch coupons:", err);
+      } finally {
+        setIsLoadingCoupons(false);
+      }
+    };
+    fetchCoupons();
+  }, []);
+
+  const handleToggleStatus = async (coupon: CouponItem) => {
+    const nextStatus = coupon.status === "ACTIVE" ? "INACTIVE" : "ACTIVE";
+    try {
+      const res = await fetch(`/api/admin/coupons/${coupon.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ status: nextStatus }),
+      });
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        notify.error(err.error || "Failed to update coupon status.");
+        return;
+      }
+      const updated = await res.json();
+      setCoupons((prev) => prev.map((c) => (c.id === coupon.id ? updated : c)));
+      notify.success(`${coupon.code} marked as ${nextStatus}`);
+    } catch {
+      notify.error("Network error updating coupon.");
+    }
+  };
 
   const {
     pageItems: paginatedCoupons,
@@ -62,19 +98,34 @@ export default function PricingConfigPage() {
     let val = 500;
     let minOrder = 1999;
 
-    const createCoupon = () => {
+    const createCoupon = async () => {
       if (!newCode.trim()) {
         notify.error("Please enter a valid coupon code.");
         return;
       }
 
-      setCoupons((prev) => [
-        { code: newCode.toUpperCase(), discountType: type, discountValue: val, minOrderValue: minOrder, status: "ACTIVE", usageCount: 0 },
-        ...prev,
-      ]);
-
-      notify.success(`Created promo coupon: ${newCode.toUpperCase()}`);
-      modal.closeAll();
+      try {
+        const res = await fetch("/api/admin/coupons", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            code: newCode.trim().toUpperCase(),
+            discountType: type,
+            discountValue: val,
+            minOrderValue: minOrder,
+          }),
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          notify.error(data.error || "Failed to create coupon.");
+          return;
+        }
+        setCoupons((prev) => [data, ...prev]);
+        notify.success(`Created promo coupon: ${data.code}`);
+        modal.closeAll();
+      } catch {
+        notify.error("Network error creating coupon.");
+      }
     };
 
     modal.open({
@@ -89,11 +140,11 @@ export default function PricingConfigPage() {
               type="text"
               placeholder="e.g. DIWALI500"
               onChange={(e) => (newCode = e.target.value)}
-              className="w-full p-2.5 rounded-lg border border-slate-200 uppercase font-bold text-slate-900 outline-none"
+              className="w-full min-h-[44px] sm:min-h-[38px] p-2.5 rounded-lg border border-slate-200 uppercase font-bold text-slate-900 outline-none"
             />
           </div>
 
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div className="space-y-1">
               <label className="block font-bold text-slate-700">Discount Type</label>
               <Select
@@ -112,7 +163,7 @@ export default function PricingConfigPage() {
                 type="number"
                 defaultValue={val}
                 onChange={(e) => (val = parseFloat(e.target.value) || 0)}
-                className="w-full p-2.5 rounded-lg border border-slate-200 font-bold text-slate-900 outline-none"
+                className="w-full min-h-[44px] sm:min-h-[38px] p-2.5 rounded-lg border border-slate-200 font-bold text-slate-900 outline-none"
               />
             </div>
           </div>
@@ -123,15 +174,15 @@ export default function PricingConfigPage() {
               type="number"
               defaultValue={minOrder}
               onChange={(e) => (minOrder = parseFloat(e.target.value) || 0)}
-              className="w-full p-2.5 rounded-lg border border-slate-200 font-bold text-slate-900 outline-none"
+              className="w-full min-h-[44px] sm:min-h-[38px] p-2.5 rounded-lg border border-slate-200 font-bold text-slate-900 outline-none"
             />
           </div>
 
-          <div className="pt-3 flex justify-end gap-3 border-t border-slate-100">
-            <Button variant="outline" size="sm" onClick={() => modal.closeAll()} className="text-xs font-bold">
+          <div className="pt-3 flex flex-col-reverse sm:flex-row justify-end gap-2 sm:gap-3 border-t border-slate-100">
+            <Button variant="outline" size="sm" onClick={() => modal.closeAll()} className="min-h-[44px] sm:min-h-9 w-full sm:w-auto text-xs font-bold touch-manipulation">
               Cancel
             </Button>
-            <Button variant="primary" size="sm" onClick={createCoupon} className="text-xs font-bold bg-primary hover:bg-primary">
+            <Button variant="primary" size="sm" onClick={createCoupon} className="min-h-[44px] sm:min-h-9 w-full sm:w-auto text-xs font-bold bg-primary hover:bg-primary touch-manipulation">
               Publish Coupon
             </Button>
           </div>
@@ -146,10 +197,11 @@ export default function PricingConfigPage() {
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-200/80 pb-5">
         <div>
           <h1 className="text-xl font-bold text-slate-900 tracking-tight flex items-center gap-2">
-            Pricing, Margins & Promo Coupon Manager
+            <Tag size={20} className="text-primary" />
+            Promotional Coupons & Discounts
           </h1>
           <p className="text-xs text-slate-500 mt-1">
-            Setup statutory government fee structures, professional margins, GST calculations, and checkout promotional codes.
+            Create, activate, and track discount codes that customers can apply at checkout. Base service prices are managed in Services.
           </p>
         </div>
 
@@ -163,12 +215,12 @@ export default function PricingConfigPage() {
         </Button>
       </div>
 
-      {/* Pricing Overview KPI Cards */}
+      {/* Coupon Overview KPI Cards */}
       <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
         <Card enableHover>
           <CardContent className="p-4 space-y-1">
-            <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">Standard GST Rate</span>
-            <p className="text-2xl font-black text-slate-900">18.0% GST</p>
+            <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">Total Coupons</span>
+            <p className="text-2xl font-black text-slate-900">{coupons.length}</p>
           </CardContent>
         </Card>
 
@@ -181,8 +233,8 @@ export default function PricingConfigPage() {
 
         <Card enableHover>
           <CardContent className="p-4 space-y-1">
-            <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">Avg Professional Margin</span>
-            <p className="text-2xl font-black text-emerald-600">62.5%</p>
+            <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">Inactive / Expired</span>
+            <p className="text-2xl font-black text-slate-600">{coupons.filter((c) => c.status !== "ACTIVE").length}</p>
           </CardContent>
         </Card>
 
@@ -258,23 +310,30 @@ export default function PricingConfigPage() {
                     <td className="py-3.5 px-4 text-right">
                       <button
                         type="button"
-                        onClick={() => {
-                          setCoupons((prev) =>
-                            prev.map((c) =>
-                              c.code === coupon.code
-                                ? { ...c, status: c.status === "ACTIVE" ? "EXPIRED" : "ACTIVE" }
-                                : c
-                            )
-                          );
-                          notify.success(`Toggled status for ${coupon.code}`);
-                        }}
+                        onClick={() => handleToggleStatus(coupon)}
                         className="text-xs font-bold text-primary hover:underline cursor-pointer"
                       >
-                        Toggle Status
+                        {coupon.status === "ACTIVE" ? "Deactivate" : "Activate"}
                       </button>
                     </td>
                   </tr>
                 ))}
+                {!isLoadingCoupons && paginatedCoupons.length === 0 && (
+                  <tr>
+                    <td colSpan={7} className="py-8 text-center text-xs text-slate-500">
+                      No promotional coupons yet. Click &ldquo;Create Promo Code&rdquo; to publish one.
+                    </td>
+                  </tr>
+                )}
+                {isLoadingCoupons && (
+                  <tr>
+                    <td colSpan={7} className="py-8 text-center text-xs text-slate-500">
+                      <span className="inline-flex items-center gap-2">
+                        <Loader2 size={14} className="animate-spin" /> Loading coupons...
+                      </span>
+                    </td>
+                  </tr>
+                )}
               </tbody>
             </table>
           </div>
@@ -304,19 +363,10 @@ export default function PricingConfigPage() {
                   <span className="text-slate-500">{coupon.usageCount} uses</span>
                   <button
                     type="button"
-                    onClick={() => {
-                      setCoupons((prev) =>
-                        prev.map((c) =>
-                          c.code === coupon.code
-                            ? { ...c, status: c.status === "ACTIVE" ? "EXPIRED" : "ACTIVE" }
-                            : c,
-                        ),
-                      );
-                      notify.success(`Toggled status for ${coupon.code}`);
-                    }}
+                    onClick={() => handleToggleStatus(coupon)}
                     className="min-h-[44px] px-4 font-bold text-primary"
                   >
-                    Toggle Status
+                    {coupon.status === "ACTIVE" ? "Deactivate" : "Activate"}
                   </button>
                 </div>
               </div>

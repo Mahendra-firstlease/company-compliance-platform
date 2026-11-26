@@ -18,7 +18,7 @@ const logoVariants = cva("", {
 
 type CompanyLogoProps = VariantProps<typeof logoVariants> & {
   className?: string;
-  priority: boolean;
+  priority?: boolean;
 };
 
 export default function CompanyLogo({

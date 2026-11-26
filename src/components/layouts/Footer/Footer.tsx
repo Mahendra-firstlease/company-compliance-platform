@@ -50,10 +50,10 @@ const Footer: React.FC = () => {
   };
 
   return (
-    <footer className="bg-primary-light border-t border-primary-border/20 relative overflow-hidden">
+    <footer className="bg-background border-t border-slate-200/80 relative overflow-hidden">
       {/* Decorative Blobs */}
-      <div className="absolute -bottom-32 -left-32 size-80 rounded-full bg-primary/10 blur-3xl pointer-events-none" />
-      <div className="absolute -bottom-32 -right-32 size-80 rounded-full bg-primary/10 blur-3xl pointer-events-none" />
+      <div className="absolute -bottom-32 -left-32 size-80 rounded-full bg-primary/5 blur-3xl pointer-events-none" />
+      <div className="absolute -bottom-32 -right-32 size-80 rounded-full bg-primary/5 blur-3xl pointer-events-none" />
 
       <div className="mx-auto max-w-7xl px-4 pt-16 pb-8 sm:px-6 lg:px-8 lg:pt-20 relative z-10">
         <div className="grid grid-cols-1 gap-10 lg:grid-cols-3">
@@ -78,7 +78,7 @@ const Footer: React.FC = () => {
                     href={social.url}
                     rel="noreferrer"
                     target="_blank"
-                    className="size-9 rounded-lg bg-white border border-slate-200/80 text-slate-600 hover:text-primary hover:border-primary/30 hover:shadow-2xs flex items-center justify-center transition-all cursor-pointer"
+                    className="size-9 rounded-lg bg-slate-50 border border-slate-200/80 text-slate-600 hover:text-primary hover:border-primary/30 hover:bg-primary-light/50 hover:shadow-2xs flex items-center justify-center transition-all cursor-pointer"
                   >
                     <span className="sr-only">{social.name}</span>
                     {IconComponent}
@@ -179,10 +179,6 @@ const Footer: React.FC = () => {
           </p>
 
           <div className="flex flex-wrap items-center justify-center sm:justify-end gap-x-4 gap-y-2">
-            <Link href="/terms-of-service" className="hover:text-primary transition-colors">
-              Terms of Service
-            </Link>
-            <span>&bull;</span>
             <Link href="/privacy-policy" className="hover:text-primary transition-colors">
               Privacy Policy
             </Link>

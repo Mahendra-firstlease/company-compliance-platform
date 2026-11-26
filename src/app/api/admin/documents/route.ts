@@ -37,56 +37,83 @@ export async function GET(request: Request) {
     const search = searchParams.get("search") || "";
     const filterType = searchParams.get("type") || "ALL";
     const userId = searchParams.get("userId") || undefined;
+    const page = Math.max(1, parseInt(searchParams.get("page") || "1", 10) || 1);
+    const limit = Math.min(200, Math.max(1, parseInt(searchParams.get("limit") || "200", 10) || 200));
+    const skip = (page - 1) * limit;
     const userFilter = userId ? { userId } : undefined;
 
-    // 3. Fetch all documents from Prisma DB with relational details
-    const dbDocuments = await prisma.document.findMany({
-      where: userFilter,
-      include: {
-        application: {
-          select: {
-            id: true,
-            serviceSlug: true,
-            serviceTitle: true,
-            customerName: true,
-            customerPhone: true,
-            status: true,
+    // 3. Fetch documents and legacy formData-backed application uploads in parallel with bounded select
+    const [dbDocuments, dbApplications] = await Promise.all([
+      prisma.document.findMany({
+        where: userFilter,
+        take: limit,
+        skip,
+        select: {
+          id: true,
+          applicationId: true,
+          docName: true,
+          fileName: true,
+          fileUrl: true,
+          fileSize: true,
+          fileType: true,
+          status: true,
+          createdAt: true,
+          application: {
+            select: {
+              id: true,
+              serviceSlug: true,
+              serviceTitle: true,
+              customerName: true,
+              customerPhone: true,
+              status: true,
+            },
+          },
+          user: {
+            select: {
+              id: true,
+              name: true,
+              email: true,
+            },
           },
         },
-        user: {
-          select: {
-            id: true,
-            name: true,
-            email: true,
+        orderBy: {
+          createdAt: "desc",
+        },
+      }),
+      prisma.application.findMany({
+        where: userFilter,
+        take: limit,
+        skip,
+        select: {
+          id: true,
+          serviceSlug: true,
+          serviceTitle: true,
+          customerName: true,
+          customerPhone: true,
+          status: true,
+          formData: true,
+          updatedAt: true,
+          user: {
+            select: {
+              email: true,
+            },
           },
         },
-      },
-      orderBy: {
-        createdAt: "desc",
-      },
-    });
-
-    const dbApplications = await prisma.application.findMany({
-      where: userFilter,
-      include: {
-        documents: true,
-        user: true,
-      },
-      orderBy: {
-        createdAt: "desc",
-      },
-    });
+        orderBy: {
+          createdAt: "desc",
+        },
+      }),
+    ]);
 
     const documentList: any[] = [];
-    const seenIds = new Set<string>();
     const seenUrls = new Set<string>();
 
     dbDocuments.forEach((doc) => {
-      seenIds.add(doc.id);
-      seenUrls.add(doc.fileUrl);
+      if (doc.fileUrl) seenUrls.add(doc.fileUrl);
       documentList.push({
         id: doc.id,
         applicationId: doc.applicationId,
+        applicationStatus: doc.application?.status || "DRAFT",
         serviceTitle: doc.application?.serviceTitle || "Statutory Service",
         serviceSlug: doc.application?.serviceSlug || "service",
         customerName: doc.application?.customerName || doc.user?.name || "Client User",
@@ -104,36 +131,16 @@ export async function GET(request: Request) {
     });
 
     dbApplications.forEach((app) => {
-      app.documents.forEach((doc) => {
-        if (!seenIds.has(doc.id)) {
-          seenIds.add(doc.id);
-          if (doc.fileUrl) seenUrls.add(doc.fileUrl);
-          documentList.push({
-            id: doc.id,
-            applicationId: app.id,
-            serviceTitle: app.serviceTitle,
-            serviceSlug: app.serviceSlug,
-            customerName: app.customerName,
-            customerPhone: app.customerPhone,
-            userEmail: app.user?.email || "N/A",
-            docName: doc.docName,
-            fileName: doc.fileName,
-            fileUrl: `/api/documents/${doc.id}`,
-            viewUrl: `/api/documents/${doc.id}`,
-            fileSize: doc.fileSize,
-            fileType: doc.fileType,
-            status: doc.status || "PENDING",
-            createdAt: doc.createdAt,
-          });
-        }
-      });
-
       // Older applications stored upload metadata in formData before a Document
       // relation was created. Read that database data so admins can still review
       // every client's file, while avoiding duplicates for persisted records.
       const storedUploads = formatStoredUploadMetadata(
         extractUploadedDocuments((app.formData as Record<string, unknown>) || {}),
       );
+      const docVerifications = ((app.formData as Record<string, any>)?._docVerification || {}) as Record<
+        string,
+        { status?: string }
+      >;
       Object.entries(storedUploads).forEach(([docName, file]) => {
         if (!file.url || seenUrls.has(file.url)) return;
 
@@ -142,6 +149,7 @@ export async function GET(request: Request) {
         documentList.push({
           id: `stored-${app.id}-${docName}`,
           applicationId: app.id,
+          applicationStatus: app.status,
           serviceTitle: app.serviceTitle,
           serviceSlug: app.serviceSlug,
           customerName: app.customerName,
@@ -153,7 +161,7 @@ export async function GET(request: Request) {
           viewUrl: proxyViewUrl,
           fileSize: file.size,
           fileType: file.type,
-          status: "PENDING_REVIEW",
+          status: docVerifications[docName]?.status || "PENDING_REVIEW",
           createdAt: app.updatedAt,
         });
       });

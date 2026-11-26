@@ -145,7 +145,7 @@ export default function AdminUsersPage() {
         </div>
 
         <div className="flex items-center gap-3 p-2 rounded-md hover:bg-slate-50 transition-colors sm:border-l sm:border-slate-100 sm:pl-3">
-          <div className="p-2.5 bg-indigo-50 text-indigo-700 rounded-lg shrink-0">
+          <div className="p-2.5 bg-primary-light text-primary rounded-lg shrink-0">
             <ShieldAlert size={18} />
           </div>
           <div>
@@ -391,7 +391,7 @@ export default function AdminUsersPage() {
                         {user.applicationsCount} {user.applicationsCount === 1 ? "filing" : "filings"}
                       </span>
                       <Link href={`/admin/users/${user.id}`}>
-                        <Button variant="outline" size="sm" className="text-xs font-bold py-1.5 px-2.5 h-8">
+                        <Button variant="outline" size="sm" className="text-xs font-bold px-3 min-h-[44px] flex items-center gap-1.5">
                           View Profile <ArrowRight size={12} />
                         </Button>
                       </Link>

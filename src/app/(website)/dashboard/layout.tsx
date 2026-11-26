@@ -5,6 +5,7 @@ import { usePathname, useRouter } from "next/navigation";
 import {
   LayoutDashboard,
   ClipboardList,
+  Briefcase,
   FolderLock,
   FileCheck,
   Calendar,
@@ -27,6 +28,7 @@ export default function DashboardRoutesLayout({
   const menuItems: SidebarItem[] = useMemo(() => [
     { id: "dashboard", label: "Dashboard", icon: LayoutDashboard },
     { id: "applications", label: "Applications", icon: ClipboardList },
+    { id: "services", label: "Services", icon: Briefcase },
     { id: "documents", label: "Documents", icon: FolderLock },
     { id: "certificates", label: "Certificates", icon: FileCheck },
     { id: "calendar", label: "Compliance Calendar", icon: Calendar },
@@ -54,6 +56,7 @@ export default function DashboardRoutesLayout({
   const description = useMemo(() => {
     if (activeTab === "dashboard") return "Review filing statuses and compliance metrics.";
     if (activeTab === "applications") return "Track registered business compliance filings queue.";
+    if (activeTab === "services") return "Browse statutory compliance services and apply directly.";
     if (activeTab === "documents") return "Manage statutory registration files checklist.";
     if (activeTab === "certificates") return "Retrieve issued governmental certificates vault.";
     if (activeTab === "calendar") return "Statutory tax filings schedule registry tracker.";

@@ -141,104 +141,85 @@ export default function NotificationsPage() {
   const unreadCount = notifications.filter((n) => !n.isRead).length;
 
   return (
-    <div className="space-y-6 animate-in fade-in duration-300">
-      {/* Mobile-Optimized Page Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-200/80 pb-5">
-        <div>
-          <div className="flex items-center gap-2 flex-wrap">
-            <h1 className="text-lg sm:text-xl font-bold text-slate-900 tracking-tight">
-              Notifications & Activity Feed
-            </h1>
-            {unreadCount > 0 && (
-              <span className="bg-amber-500 text-white text-xs font-bold px-2.5 py-0.5 rounded-full">
-                {unreadCount} Unread
-              </span>
-            )}
-          </div>
-          <p className="text-xs text-slate-500 mt-1">
-            Real-time statutory filing updates, document queries, and specialist assignment alerts.
-          </p>
-        </div>
-
-        {unreadCount > 0 && (
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={handleMarkAllRead}
-            className="text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer shrink-0 w-full sm:w-auto"
-          >
-            <CheckCheck size={14} className="text-primary" />
-            Mark all as read
-          </Button>
-        )}
-      </div>
-
-      {/* Touch-Friendly Mobile Filter Tabs & Search Bar */}
-      <div className="flex flex-col gap-3 bg-white p-3 rounded-lg border border-slate-200/80 shadow-2xs">
-        <div className="flex flex-col sm:flex-row sm:items-center gap-3">
-          <div className="relative w-full sm:max-w-xs">
-            <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
-            <input
-              type="text"
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Search notifications..."
-              className="w-full pl-9 pr-3 py-2 sm:py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-xs outline-none focus:border-primary-border0 focus:bg-white transition-all text-slate-700"
-            />
-          </div>
-
-          <TablePaginationToolbar
-            pageSize={pageSize}
-            pageIndex={pageIndex}
-            totalPages={totalPages}
-            pageSizeOptions={pageSizeOptions}
-            onPageSizeChange={setPageSize}
-            onPageChange={setPageIndex}
-            className="sm:ml-auto"
-          />
-        </div>
-
-        <div className="flex items-center gap-1 bg-slate-100 p-1 rounded-lg overflow-x-auto max-w-full scrollbar-none">
-          <button
-            type="button"
-            onClick={() => setFilterType("ALL")}
-            className={`px-3 py-1.5 rounded-md text-xs font-bold transition-all cursor-pointer shrink-0 ${
-              filterType === "ALL"
-                ? "bg-white text-primary shadow-2xs"
-                : "text-slate-600 hover:text-slate-900"
-            }`}
-          >
-            All ({notifications.length})
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setFilterType("UNREAD")}
-            className={`px-3 py-1.5 rounded-md text-xs font-bold transition-all cursor-pointer shrink-0 ${
-              filterType === "UNREAD"
-                ? "bg-white text-primary shadow-2xs"
-                : "text-slate-600 hover:text-slate-900"
-            }`}
-          >
-            Unread ({unreadCount})
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setFilterType("READ")}
-            className={`px-3 py-1.5 rounded-md text-xs font-bold transition-all cursor-pointer shrink-0 ${
-              filterType === "READ"
-                ? "bg-white text-primary shadow-2xs"
-                : "text-slate-600 hover:text-slate-900"
-            }`}
-          >
-            Read ({notifications.length - unreadCount})
-          </button>
-        </div>
-      </div>
-
-      {/* Responsive Notifications List Card */}
+    <div className="animate-in fade-in duration-300">
+      {/* Unified Notifications Feed Card (Single Workspace Heading lives in DashboardLayout) */}
       <Card enableHover>
+        <div className="p-3 sm:p-4 border-b border-slate-100 bg-slate-50/40 space-y-3">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="relative w-full sm:max-w-xs">
+              <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+              <input
+                type="text"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="Search notifications..."
+                className="w-full min-h-[44px] sm:min-h-9 pl-9 pr-3 py-2 sm:py-1.5 bg-white border border-slate-200 rounded-lg text-xs outline-none focus:border-primary-border focus:ring-1 focus:ring-primary/20 transition-all text-slate-700"
+              />
+            </div>
+
+            <div className="flex flex-col sm:flex-row sm:items-center gap-2.5 sm:ml-auto w-full sm:w-auto">
+              <TablePaginationToolbar
+                pageSize={pageSize}
+                pageIndex={pageIndex}
+                totalPages={totalPages}
+                pageSizeOptions={pageSizeOptions}
+                onPageSizeChange={setPageSize}
+                onPageChange={setPageIndex}
+              />
+
+              {unreadCount > 0 && (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={handleMarkAllRead}
+                  className="text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer shrink-0 w-full sm:w-auto min-h-[44px] sm:min-h-8 touch-manipulation bg-white"
+                >
+                  <CheckCheck size={14} className="text-primary" />
+                  Mark all as read ({unreadCount})
+                </Button>
+              )}
+            </div>
+          </div>
+
+          <div className="flex items-center gap-1 bg-slate-100 p-1 rounded-lg overflow-x-auto max-w-full scrollbar-none">
+            <button
+              type="button"
+              onClick={() => setFilterType("ALL")}
+              className={`flex-1 sm:flex-initial px-3 py-2 sm:py-1.5 min-h-[40px] sm:min-h-0 rounded-md text-xs font-bold transition-all cursor-pointer shrink-0 touch-manipulation ${
+                filterType === "ALL"
+                  ? "bg-white text-primary shadow-2xs"
+                  : "text-slate-600 hover:text-slate-900"
+              }`}
+            >
+              All ({notifications.length})
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setFilterType("UNREAD")}
+              className={`flex-1 sm:flex-initial px-3 py-2 sm:py-1.5 min-h-[40px] sm:min-h-0 rounded-md text-xs font-bold transition-all cursor-pointer shrink-0 touch-manipulation ${
+                filterType === "UNREAD"
+                  ? "bg-white text-primary shadow-2xs"
+                  : "text-slate-600 hover:text-slate-900"
+              }`}
+            >
+              Unread ({unreadCount})
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setFilterType("READ")}
+              className={`flex-1 sm:flex-initial px-3 py-2 sm:py-1.5 min-h-[40px] sm:min-h-0 rounded-md text-xs font-bold transition-all cursor-pointer shrink-0 touch-manipulation ${
+                filterType === "READ"
+                  ? "bg-white text-primary shadow-2xs"
+                  : "text-slate-600 hover:text-slate-900"
+              }`}
+            >
+              Read ({notifications.length - unreadCount})
+            </button>
+          </div>
+        </div>
+
         <CardContent className="p-0">
           {isLoading ? (
             <div className="p-12 text-center space-y-3">
@@ -298,11 +279,11 @@ export default function NotificationsPage() {
                       </p>
 
                       {/* Touch Friendly Action Buttons */}
-                      <div className="pt-2.5 flex items-center justify-between gap-4 text-xs font-semibold">
+                      <div className="pt-2.5 flex flex-wrap items-center justify-between gap-2 text-xs font-semibold">
                         {notif.link ? (
                           <Link
                             href={notif.link}
-                            className="text-primary hover:text-primary flex items-center gap-1 hover:underline py-1"
+                            className="text-primary hover:text-primary inline-flex items-center gap-1 hover:underline py-2 sm:py-1 min-h-[44px] sm:min-h-0 touch-manipulation"
                           >
                             View Workspace <ArrowRight size={12} />
                           </Link>
@@ -312,7 +293,7 @@ export default function NotificationsPage() {
                           <button
                             type="button"
                             onClick={() => handleMarkSingleRead(notif.id)}
-                            className="text-slate-400 hover:text-slate-600 text-[11px] cursor-pointer py-1 px-2 rounded hover:bg-slate-100"
+                            className="text-slate-500 hover:text-slate-800 text-[11px] cursor-pointer py-2 px-3 sm:py-1 sm:px-2 min-h-[44px] sm:min-h-0 rounded-md hover:bg-slate-100 touch-manipulation"
                           >
                             Mark as read
                           </button>

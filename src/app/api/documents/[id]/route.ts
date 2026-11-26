@@ -6,6 +6,43 @@ import { getPresignedDownloadUrl } from "@/lib/s3/presigned";
 import fs from "fs/promises";
 import path from "path";
 
+function getCanonicalOrigin(request: Request): string {
+  // 1. Forwarded Host from reverse proxy (Nginx, Cloudflare, AWS ALB)
+  const forwardedHost = request.headers.get("x-forwarded-host");
+  const forwardedProto = request.headers.get("x-forwarded-proto") || "https";
+  if (forwardedHost && !forwardedHost.includes("localhost")) {
+    const host = forwardedHost.split(",")[0].trim();
+    return `${forwardedProto}://${host}`;
+  }
+
+  // 2. Standard Host header if not localhost
+  const host = request.headers.get("host");
+  if (host && !host.includes("localhost")) {
+    const proto = request.headers.get("x-forwarded-proto") || "https";
+    return `${proto}://${host}`;
+  }
+
+  // 3. Explicit production site domain from environment
+  const siteUrl =
+    process.env.NEXT_PUBLIC_SITE_URL ||
+    process.env.NEXT_AUTH_URL;
+  if (siteUrl && !siteUrl.includes("localhost")) {
+    return siteUrl.replace(/\/+$/, "");
+  }
+
+  // 4. In production, never return localhost under any circumstance
+  if (process.env.NODE_ENV === "production") {
+    return "https://complianceportalindia.com";
+  }
+
+  // 5. Default to request.url origin for local development
+  try {
+    return new URL(request.url).origin;
+  } catch {
+    return "http://localhost:3000";
+  }
+}
+
 export async function GET(
   request: Request,
   { params }: { params: Promise<{ id: string }> }
@@ -61,9 +98,10 @@ export async function GET(
       filePath = path.join(process.cwd(), "public", "uploads", path.basename(fileUrl));
     } else if (fileUrl.startsWith("http://") || fileUrl.startsWith("https://")) {
       // Route remote storage through secure authenticated download proxy with requested disposition
+      const origin = getCanonicalOrigin(request);
       const proxyRedirect = new URL(
         `/api/download?url=${encodeURIComponent(fileUrl)}&filename=${encodeURIComponent(customFilename)}&disposition=${disposition}`,
-        request.url
+        origin
       );
       return NextResponse.redirect(proxyRedirect);
     } else {

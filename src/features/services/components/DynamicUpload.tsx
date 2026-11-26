@@ -125,36 +125,39 @@ function SingleUploadZone({
       size: "lg",
       content: (
         <div className="space-y-3 py-1">
-          <div className="flex items-center justify-between px-1">
-            <span className="text-xs font-semibold text-slate-600 truncate max-w-xs">{value.name}</span>
-            <div className="flex items-center gap-2">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 px-1">
+            <span className="text-xs font-semibold text-slate-600 truncate max-w-full sm:max-w-xs">{value.name}</span>
+            <div className="flex items-center gap-1.5 shrink-0">
               <a
                 href={previewUrl}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-bold text-primary bg-primary-light hover:bg-primary-light/80 border border-primary-border rounded-md transition-colors"
+                className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-bold text-primary bg-primary-light hover:bg-primary-light/80 border border-primary-border rounded-md transition-colors min-h-[36px] touch-manipulation"
+                title="Open document in new browser tab"
               >
-                <ExternalLink size={12} />
-                <span>Open in New Tab</span>
+                <ExternalLink size={13} className="shrink-0" />
+                <span className="sm:hidden">Open</span>
+                <span className="hidden sm:inline">Open in Tab</span>
               </a>
               <button
                 type="button"
                 onClick={() => downloadFile(value.url, value.name)}
-                className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-bold text-slate-700 bg-slate-100 hover:bg-slate-200 border border-slate-200 rounded-md transition-colors cursor-pointer"
+                className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-bold text-slate-700 bg-slate-100 hover:bg-slate-200 border border-slate-200 rounded-md transition-colors cursor-pointer min-h-[36px] touch-manipulation"
+                title="Download document"
               >
-                <Download size={12} />
-                <span>Download</span>
+                <Download size={13} className="shrink-0" />
+                <span className="hidden sm:inline">Download</span>
               </button>
             </div>
           </div>
-          <div className="border border-slate-200 rounded-lg overflow-hidden bg-slate-100 flex items-center justify-center min-h-[420px]">
+          <div className="border border-slate-200 rounded-lg overflow-hidden bg-slate-100 flex items-center justify-center min-h-[260px] sm:min-h-[360px] md:min-h-[440px]">
             {isPdf ? (
               <object
                 data={previewUrl}
                 type="application/pdf"
-                className="w-full h-[420px] rounded"
+                className="w-full h-[260px] sm:h-[360px] md:h-[440px] rounded"
               >
-                <iframe src={previewUrl} className="w-full h-[420px] border-0" title={value.name}>
+                <iframe src={previewUrl} className="w-full h-[260px] sm:h-[360px] md:h-[440px] border-0" title={value.name}>
                   <div className="p-8 text-center space-y-3">
                     <FileText className="size-10 text-primary mx-auto" />
                     <p className="text-xs font-semibold text-slate-700">Preview not directly supported in this browser.</p>
@@ -170,7 +173,7 @@ function SingleUploadZone({
                 </iframe>
               </object>
             ) : (
-              <img src={previewUrl} className="max-h-[420px] w-auto max-w-full object-contain p-2" alt={value.name} />
+              <img src={previewUrl} className="max-h-[260px] sm:max-h-[360px] md:max-h-[440px] w-auto max-w-full object-contain p-2" alt={value.name} />
             )}
           </div>
         </div>
@@ -262,36 +265,39 @@ function FrontBackUploadZone({
       size: "lg",
       content: (
         <div className="space-y-3 py-1">
-          <div className="flex items-center justify-between px-1">
-            <span className="text-xs font-semibold text-slate-600 truncate max-w-xs">{file.name}</span>
-            <div className="flex items-center gap-2">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 px-1">
+            <span className="text-xs font-semibold text-slate-600 truncate max-w-full sm:max-w-xs">{file.name}</span>
+            <div className="flex items-center gap-1.5 shrink-0">
               <a
                 href={previewUrl}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-bold text-primary bg-primary-light hover:bg-primary-light/80 border border-primary-border rounded-md transition-colors"
+                className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-bold text-primary bg-primary-light hover:bg-primary-light/80 border border-primary-border rounded-md transition-colors min-h-[36px] touch-manipulation"
+                title="Open document in new browser tab"
               >
-                <ExternalLink size={12} />
-                <span>Open in New Tab</span>
+                <ExternalLink size={13} className="shrink-0" />
+                <span className="sm:hidden">Open</span>
+                <span className="hidden sm:inline">Open in Tab</span>
               </a>
               <button
                 type="button"
                 onClick={() => downloadFile(file.url!, file.name)}
-                className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-bold text-slate-700 bg-slate-100 hover:bg-slate-200 border border-slate-200 rounded-md transition-colors cursor-pointer"
+                className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-bold text-slate-700 bg-slate-100 hover:bg-slate-200 border border-slate-200 rounded-md transition-colors cursor-pointer min-h-[36px] touch-manipulation"
+                title="Download document"
               >
-                <Download size={12} />
-                <span>Download</span>
+                <Download size={13} className="shrink-0" />
+                <span className="hidden sm:inline">Download</span>
               </button>
             </div>
           </div>
-          <div className="border border-slate-200 rounded-lg overflow-hidden bg-slate-100 flex items-center justify-center min-h-[420px]">
+          <div className="border border-slate-200 rounded-lg overflow-hidden bg-slate-100 flex items-center justify-center min-h-[260px] sm:min-h-[360px] md:min-h-[440px]">
             {isPdf ? (
               <object
                 data={previewUrl}
                 type="application/pdf"
-                className="w-full h-[420px] rounded"
+                className="w-full h-[260px] sm:h-[360px] md:h-[440px] rounded"
               >
-                <iframe src={previewUrl} className="w-full h-[420px] border-0" title={file.name}>
+                <iframe src={previewUrl} className="w-full h-[260px] sm:h-[360px] md:h-[440px] border-0" title={file.name}>
                   <div className="p-8 text-center space-y-3">
                     <FileText className="size-10 text-primary mx-auto" />
                     <p className="text-xs font-semibold text-slate-700">Preview not directly supported in this browser.</p>
@@ -307,7 +313,7 @@ function FrontBackUploadZone({
                 </iframe>
               </object>
             ) : (
-              <img src={previewUrl} className="max-h-[420px] w-auto max-w-full object-contain p-2" alt={file.name} />
+              <img src={previewUrl} className="max-h-[260px] sm:max-h-[360px] md:max-h-[440px] w-auto max-w-full object-contain p-2" alt={file.name} />
             )}
           </div>
         </div>

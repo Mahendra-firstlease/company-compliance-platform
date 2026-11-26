@@ -197,10 +197,15 @@ export default function AdminApplicationsPage() {
 
   return (
     <div className="bg-white rounded-lg border border-slate-200 shadow-2xs p-6 space-y-4 animate-in fade-in duration-300">
-      <div className="flex justify-between items-center pb-2 border-b border-slate-100">
-        <h3 className="font-semibold text-slate-800 text-sm">
-          All Filing Queue Entries
-        </h3>
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between pb-3 border-b border-slate-100 gap-2">
+        <div>
+          <h2 className="font-extrabold text-slate-900 text-base tracking-tight">
+            All Filing Queue Entries
+          </h2>
+          <p className="text-xs text-slate-500 mt-0.5">
+            Real-time queue of all statutory and corporate filings across active clients.
+          </p>
+        </div>
       </div>
 
       <DataTable
@@ -230,7 +235,7 @@ export default function AdminApplicationsPage() {
                 Officer: <strong className="text-slate-800">{row.assignedExecutive || "Unassigned"}</strong>
               </span>
               <Link className="block w-full" href={`/admin/applications/${row.id}`} onClick={(e) => e.stopPropagation()}>
-                <Button variant="outline" size="sm" fullWidth className="h-9 whitespace-nowrap px-2 text-xs font-bold cursor-pointer flex items-center gap-1 border border-primary text-primary bg-white hover:bg-primary-light">
+                <Button variant="outline" size="sm" fullWidth className="min-h-[44px] whitespace-nowrap px-3 text-xs font-bold cursor-pointer flex items-center justify-center gap-1.5 border border-primary text-primary bg-white hover:bg-primary-light touch-manipulation">
                   <span>View Case Details</span><ArrowRight size={13} className="shrink-0" />
                 </Button>
               </Link>

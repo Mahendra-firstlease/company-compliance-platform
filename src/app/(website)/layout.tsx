@@ -2,6 +2,7 @@
 
 import Navbar from "@/components/layouts/Header/Header";
 import Footer from "@/components/layouts/Footer/Footer";
+import BottomNavigation from "@/components/layouts/Navigation/BottomNavigation";
 import { usePathname } from "next/navigation";
 
 export default function WebsiteLayout({
@@ -24,10 +25,11 @@ export default function WebsiteLayout({
   return (
     <>
       <Navbar />
-      <main className="min-h-screen">
+      <main className="min-h-screen pb-16 lg:pb-0">
         {children}
       </main>
       <Footer />
+      <BottomNavigation />
     </>
   );
 }

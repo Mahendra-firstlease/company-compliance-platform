@@ -7,6 +7,7 @@ import { checkRateLimit, RATE_LIMIT_CONFIGS } from "@/lib/rate-limit";
 import { verifyPaymentSchema } from "@/schemas/api-schemas";
 import { handleApiError, handleValidationError } from "@/lib/api-response";
 import { sendPaymentReceiptEmail } from "@/lib/emailService";
+import { buildInvoiceNumber } from "@/lib/invoice-pdf";
 
 export async function POST(req: Request) {
   try {
@@ -64,6 +65,8 @@ export async function POST(req: Request) {
       razorpay_signature,
       applicationIds,
       amount = 0,
+      couponCode = null,
+      discountAmount = 0,
       userId = null,
     } = validation.data;
 
@@ -114,6 +117,9 @@ export async function POST(req: Request) {
       }
 
       const perAppAmount = amount > 0 ? amount / applicationIds.length : amount;
+      const perAppDiscount =
+        discountAmount > 0 ? discountAmount / applicationIds.length : 0;
+      const normalizedCoupon = couponCode ? couponCode.trim().toUpperCase() : null;
 
       await prisma.$transaction(async (tx) => {
         for (const appId of applicationIds) {
@@ -130,8 +136,21 @@ export async function POST(req: Request) {
               currency: "INR",
               paymentMethod: "RAZORPAY",
               transactionId: `${razorpay_payment_id}_${appId.slice(-4)}`,
+              invoiceNumber: buildInvoiceNumber(
+                new Date(),
+                `${razorpay_payment_id.slice(-3)}${appId.slice(-3)}`,
+              ),
+              couponCode: normalizedCoupon,
+              discountAmount: perAppDiscount,
               status: "SUCCESS",
             },
+          });
+        }
+
+        if (normalizedCoupon) {
+          await tx.coupon.updateMany({
+            where: { code: normalizedCoupon },
+            data: { usageCount: { increment: 1 } },
           });
         }
       });

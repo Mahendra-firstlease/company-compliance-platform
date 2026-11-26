@@ -82,7 +82,7 @@ export default function DesktopNav({ open, setOpen, items }: DesktopNavProps) {
               <button
                 type="button"
                 onClick={() => setOpen(true)}
-                className="inline-flex items-center justify-center rounded-md p-2 text-gray-700 hover:bg-gray-100"
+                className="inline-flex items-center justify-center rounded-lg p-2.5 text-gray-700 hover:bg-gray-100 min-h-[44px] min-w-[44px] cursor-pointer transition-colors"
               >
                 <span className="sr-only">Open menu</span>
                 <Menu aria-hidden="true" className="h-6 w-6" />

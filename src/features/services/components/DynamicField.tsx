@@ -62,6 +62,33 @@ export default function DynamicField({
     case "email":
     case "phone":
     case "number": {
+      const inputType =
+        field.type === "number"
+          ? "number"
+          : field.type === "email"
+            ? "email"
+            : field.type === "phone"
+              ? "tel"
+              : "text";
+
+      const inputMode =
+        field.type === "number"
+          ? ("numeric" as const)
+          : field.type === "email"
+            ? ("email" as const)
+            : field.type === "phone"
+              ? ("tel" as const)
+              : undefined;
+
+      const autoComplete =
+        field.type === "email"
+          ? "email"
+          : field.type === "phone"
+            ? "tel"
+            : field.id.toLowerCase().includes("name")
+              ? "name"
+              : undefined;
+
       return (
         <Controller
           name={field.id}
@@ -71,7 +98,9 @@ export default function DynamicField({
             <FormGroup label={field.label} required={field.required} error={errorMessage}>
               <Input
                 {...controllerField}
-                type={field.type === "number" ? "number" : "text"}
+                type={inputType}
+                inputMode={inputMode}
+                autoComplete={autoComplete}
                 placeholder={field.placeholder}
                 disabled={isFieldDisabled}
                 readOnly={field.readOnly}

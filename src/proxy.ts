@@ -1,6 +1,39 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { getToken } from "next-auth/jwt";
 
+function getCanonicalOrigin(req: NextRequest): string {
+  const forwardedHost = req.headers.get("x-forwarded-host");
+  const forwardedProto = req.headers.get("x-forwarded-proto") || "https";
+  if (forwardedHost && !forwardedHost.includes("localhost")) {
+    const host = forwardedHost.split(",")[0].trim();
+    return `${forwardedProto}://${host}`;
+  }
+
+  const host = req.headers.get("host");
+  if (host && !host.includes("localhost")) {
+    const proto = req.headers.get("x-forwarded-proto") || "https";
+    return `${proto}://${host}`;
+  }
+
+  const siteUrl =
+    process.env.NEXT_PUBLIC_SITE_URL ||
+    process.env.NEXT_AUTH_URL;
+  if (siteUrl && !siteUrl.includes("localhost")) {
+    return siteUrl.replace(/\/+$/, "");
+  }
+
+  // 4. In production, never return localhost under any circumstance
+  if (process.env.NODE_ENV === "production") {
+    return "https://complianceportalindia.com";
+  }
+
+  try {
+    return req.nextUrl.origin;
+  } catch {
+    return "http://localhost:3000";
+  }
+}
+
 export async function proxy(req: NextRequest) {
   const secret = process.env.NEXT_AUTH_SECRET || process.env.AUTH_SECRET;
   const token = await getToken({ req, secret });
@@ -51,28 +84,30 @@ export async function proxy(req: NextRequest) {
   );
 
   if (isClientRoute) {
+    const origin = getCanonicalOrigin(req);
     if (!token) {
-      const loginUrl = new URL("/login", req.url);
+      const loginUrl = new URL("/login", origin);
       loginUrl.searchParams.set("callbackUrl", pathname);
       return NextResponse.redirect(loginUrl);
     }
 
     // Strict Directive: Restrict Admins from Client User routes
     if (token.role === "ADMIN") {
-      return NextResponse.redirect(new URL("/admin", req.url));
+      return NextResponse.redirect(new URL("/admin", origin));
     }
   }
 
   // 3. Admin Protected Pages (/admin)
   if (pathname.startsWith("/admin")) {
+    const origin = getCanonicalOrigin(req);
     if (!token) {
-      const loginUrl = new URL("/login", req.url);
+      const loginUrl = new URL("/login", origin);
       loginUrl.searchParams.set("callbackUrl", pathname);
       return NextResponse.redirect(loginUrl);
     }
 
     if (token.role !== "ADMIN") {
-      return NextResponse.redirect(new URL("/dashboard", req.url));
+      return NextResponse.redirect(new URL("/dashboard", origin));
     }
   }
 
@@ -81,10 +116,11 @@ export async function proxy(req: NextRequest) {
   const isAuthRoute = authRoutes.some((route) => pathname.startsWith(route));
 
   if (isAuthRoute && token) {
+    const origin = getCanonicalOrigin(req);
     if (token.role === "ADMIN") {
-      return NextResponse.redirect(new URL("/admin", req.url));
+      return NextResponse.redirect(new URL("/admin", origin));
     }
-    return NextResponse.redirect(new URL("/business-profile", req.url));
+    return NextResponse.redirect(new URL("/business-profile", origin));
   }
 
   return NextResponse.next();

@@ -2,6 +2,29 @@ import { NextResponse } from "next/server";
 import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
+import { handleApiError } from "@/lib/api-response";
+
+function getRangeStartDate(range: string, now: Date): Date {
+  const start = new Date(now);
+  switch (range) {
+    case "1M":
+      start.setDate(start.getDate() - 30);
+      return start;
+    case "3M":
+      start.setMonth(start.getMonth() - 3);
+      return start;
+    case "YTD":
+      return new Date(now.getFullYear(), 0, 1);
+    case "6M":
+    default:
+      start.setMonth(start.getMonth() - 6);
+      return start;
+  }
+}
+
+function formatMonthKey(d: Date): string {
+  return d.toLocaleDateString("en-US", { month: "short", year: "numeric" });
+}
 
 export async function GET(request: Request) {
   try {
@@ -9,138 +32,307 @@ export async function GET(request: Request) {
     if (!session || !session.user || (session.user as any).role !== "ADMIN") {
       return NextResponse.json(
         { error: "Access denied. Admin privileges required." },
-        { status: 403 }
+        { status: 403 },
       );
     }
 
     const { searchParams } = new URL(request.url);
     const range = searchParams.get("range") || "6M";
+    const now = new Date();
+    const startDate = getRangeStartDate(range, now);
 
-    // 1. Fetch total applications with service details
-    let applications: any[] = [];
-    try {
-      if ((prisma as any).application) {
-        applications = await (prisma as any).application.findMany({
-          include: {
-            service: true,
+    const [applications, coupons, leads] = await Promise.all([
+      prisma.application.findMany({
+        where: { createdAt: { gte: startDate } },
+        select: {
+          id: true,
+          serviceTitle: true,
+          customerName: true,
+          status: true,
+          governmentFee: true,
+          totalFee: true,
+          queryText: true,
+          formData: true,
+          createdAt: true,
+          payments: {
+            where: { status: "SUCCESS" },
+            orderBy: { createdAt: "desc" },
+            select: {
+              amount: true,
+              discountAmount: true,
+              couponCode: true,
+            },
           },
-          orderBy: {
-            createdAt: "asc",
-          },
-        });
+        },
+        orderBy: { createdAt: "asc" },
+      }),
+      prisma.coupon.findMany({
+        select: {
+          code: true,
+          status: true,
+          usageCount: true,
+        },
+        orderBy: { usageCount: "desc" },
+      }),
+      prisma.crmLead.findMany({
+        where: { createdAt: { gte: startDate } },
+        select: {
+          leadStatus: true,
+        },
+      }),
+    ]);
+
+    let grossCollected = 0;
+    let govtFee = 0;
+    let totalDiscountGiven = 0;
+
+    const paidApps = applications.filter(
+      (app) => app.status !== "PAYMENT_PENDING" || app.payments.length > 0,
+    );
+
+    const ledgerRows = paidApps.map((app) => {
+      const paymentTotal =
+        app.payments.length > 0
+          ? app.payments.reduce((sum, p) => sum + (p.amount || 0), 0)
+          : app.totalFee || 0;
+      const appDiscount = app.payments.reduce(
+        (sum, p) => sum + (p.discountAmount || 0),
+        0,
+      );
+      const couponCode = app.payments.find((p) => p.couponCode)?.couponCode || "";
+      const appGovt = app.governmentFee || 0;
+      const netProGross = Math.max(0, paymentTotal - appGovt);
+      const taxableProFee = Math.round((netProGross / 1.18) * 100) / 100;
+      const appGst = Math.round((netProGross - taxableProFee) * 100) / 100;
+
+      grossCollected += paymentTotal;
+      govtFee += appGovt;
+      totalDiscountGiven += appDiscount;
+
+      return {
+        refId: app.id,
+        date: app.createdAt.toISOString(),
+        customerName: app.customerName,
+        serviceTitle: app.serviceTitle,
+        govtFee: appGovt,
+        taxableProFee,
+        gstTax: appGst,
+        discountAmount: appDiscount,
+        couponCode,
+        totalPaid: paymentTotal,
+        status: app.status,
+      };
+    });
+
+    const netProGross = Math.max(0, grossCollected - govtFee);
+    const proFeeTaxable = Math.round((netProGross / 1.18) * 100) / 100;
+    const gstTax = Math.round((netProGross - proFeeTaxable) * 100) / 100;
+    const profitMargin =
+      grossCollected > 0
+        ? Number(((netProGross / grossCollected) * 100).toFixed(1))
+        : 0;
+
+    // Filing status & bottlenecks
+    const approvedCount = applications.filter((a) => a.status === "APPROVED").length;
+    const activeCount = applications.filter(
+      (a) => a.status !== "APPROVED" && a.status !== "REJECTED",
+    ).length;
+    const completionRate =
+      applications.length > 0
+        ? Math.round((approvedCount / applications.length) * 100)
+        : 0;
+
+    let openQueries = 0;
+    let defectiveDocs = 0;
+    const stageCounts: Record<string, number> = {
+      PAYMENT_PENDING: 0,
+      PAYMENT_CONFIRMED: 0,
+      DOCUMENTS_PENDING: 0,
+      UNDER_REVIEW: 0,
+      SUBMITTED: 0,
+      APPROVED: 0,
+    };
+
+    for (const app of applications) {
+      if (stageCounts[app.status] !== undefined) {
+        stageCounts[app.status] += 1;
       }
-    } catch (dbErr) {
-      console.warn("[Analytics API] Database connection deferred, fallback to dynamic calculation:", dbErr);
+      const formObj = (app.formData as Record<string, any>) || {};
+      const hasFieldQueries =
+        formObj._fieldQueries && Object.keys(formObj._fieldQueries).length > 0;
+      if (app.queryText || hasFieldQueries) {
+        openQueries += 1;
+      }
+      const docVerif = (formObj._docVerification || {}) as Record<
+        string,
+        { status?: string }
+      >;
+      if (Object.values(docVerif).some((v) => v?.status === "DEFECTIVE")) {
+        defectiveDocs += 1;
+      }
     }
 
-    // Default baseline values if DB is fresh or empty
-    let grossGTV = 489500;
-    let proFee = 305930;
-    let govtFee = 114800;
-    let gstTax = 68770;
-    let gtvGrowth = 18.4;
-    let profitMargin = 62.5;
+    // Time-series Revenue Trend
+    const bucketMap = new Map<
+      string,
+      { month: string; gtv: number; proFee: number; govtFee: number; gstTax: number }
+    >();
 
-    // Calculate real numbers if DB has applications
-    if (applications.length > 0) {
-      grossGTV = applications.reduce((acc, app) => acc + (app.totalFee || 0), 0);
-      proFee = applications.reduce((acc, app) => acc + (app.professionalFee || 0), 0);
-      govtFee = applications.reduce((acc, app) => acc + (app.governmentFee || 0), 0);
-      gstTax = Math.round(proFee * 0.18);
-      profitMargin = grossGTV > 0 ? Number(((proFee / grossGTV) * 100).toFixed(1)) : 62.5;
-    }
-
-    // 2. Dynamic Monthly Revenue Trend
-    const months = ["Oct 2025", "Nov 2025", "Dec 2025", "Jan 2026", "Feb 2026", "Mar 2026"];
-    const baseGtvPerMonth = Math.round(grossGTV / months.length);
-
-    const revenueTrend = months.map((month, idx) => {
-      const multiplier = 0.75 + (idx * 0.08);
-      const monthGtv = Math.round(baseGtvPerMonth * multiplier);
-      const monthPro = Math.round(monthGtv * 0.62);
-      const monthGovt = Math.round(monthGtv * 0.25);
-      const monthGst = Math.round(monthPro * 0.18);
-      return {
-        month,
-        gtv: monthGtv,
-        proFee: monthPro,
-        govtFee: monthGovt,
-        gstTax: monthGst,
-      };
-    });
-
-    // 3. Dynamic Category Distribution
-    const categoryMap: Record<string, number> = {
-      "Company & LLP Incorporations": 0,
-      "GST & Tax Registrations": 0,
-      "Trademark & IP Filings": 0,
-      "FSSAI & Statutory Licenses": 0,
-    };
-
-    if (applications.length > 0) {
-      applications.forEach((app) => {
-        const cat = app.service?.category || "Company & LLP Incorporations";
-        if (categoryMap[cat] !== undefined) {
-          categoryMap[cat] += app.totalFee || 4999;
-        } else {
-          categoryMap["Company & LLP Incorporations"] += app.totalFee || 4999;
-        }
-      });
+    if (range === "1M") {
+      for (let w = 1; w <= 4; w++) {
+        const label = `Week ${w}`;
+        bucketMap.set(label, { month: label, gtv: 0, proFee: 0, govtFee: 0, gstTax: 0 });
+      }
+      for (const row of ledgerRows) {
+        const d = new Date(row.date);
+        const daysAgo = Math.max(
+          0,
+          Math.floor((now.getTime() - d.getTime()) / (1000 * 60 * 60 * 24)),
+        );
+        const weekIdx = Math.min(4, Math.max(1, 4 - Math.floor(daysAgo / 7.5)));
+        const bucket = bucketMap.get(`Week ${weekIdx}`)!;
+        bucket.gtv += row.totalPaid;
+        bucket.proFee += row.taxableProFee;
+        bucket.govtFee += row.govtFee;
+        bucket.gstTax += row.gstTax;
+      }
     } else {
-      categoryMap["Company & LLP Incorporations"] = Math.round(grossGTV * 0.45);
-      categoryMap["GST & Tax Registrations"] = Math.round(grossGTV * 0.25);
-      categoryMap["Trademark & IP Filings"] = Math.round(grossGTV * 0.18);
-      categoryMap["FSSAI & Statutory Licenses"] = Math.round(grossGTV * 0.12);
+      const monthCount =
+        range === "3M" ? 3 : range === "YTD" ? now.getMonth() + 1 : 6;
+      for (let i = monthCount - 1; i >= 0; i--) {
+        const d = new Date(now.getFullYear(), now.getMonth() - i, 1);
+        const key = formatMonthKey(d);
+        bucketMap.set(key, { month: key, gtv: 0, proFee: 0, govtFee: 0, gstTax: 0 });
+      }
+      for (const row of ledgerRows) {
+        const key = formatMonthKey(new Date(row.date));
+        const bucket = bucketMap.get(key);
+        if (bucket) {
+          bucket.gtv += row.totalPaid;
+          bucket.proFee += row.taxableProFee;
+          bucket.govtFee += row.govtFee;
+          bucket.gstTax += row.gstTax;
+        }
+      }
     }
 
-    const categoryColors: Record<string, string> = {
-      "Company & LLP Incorporations": "var(--primary)",
-      "GST & Tax Registrations": "#10B981",
-      "Trademark & IP Filings": "#F59E0B",
-      "FSSAI & Statutory Licenses": "#3B82F6",
-    };
+    const revenueTrend = Array.from(bucketMap.values()).map((b) => ({
+      ...b,
+      gtv: Math.round(b.gtv),
+      proFee: Math.round(b.proFee),
+      govtFee: Math.round(b.govtFee),
+      gstTax: Math.round(b.gstTax),
+    }));
 
-    const categoryDistribution = Object.entries(categoryMap).map(([name, value]) => {
-      const percent = grossGTV > 0 ? Math.round((value / grossGTV) * 100) : 25;
-      return {
-        name,
-        value,
-        percent,
-        color: categoryColors[name] || "var(--primary)",
-      };
-    });
+    // Top Services by Revenue (Donut)
+    const serviceRevMap = new Map<string, { value: number; count: number }>();
+    for (const row of ledgerRows) {
+      const cur = serviceRevMap.get(row.serviceTitle) || { value: 0, count: 0 };
+      cur.value += row.totalPaid;
+      cur.count += 1;
+      serviceRevMap.set(row.serviceTitle, cur);
+    }
 
-    // 4. Dynamic Filing Volume Breakdown
-    const approvedCount = applications.filter((a) => a.status === "APPROVED").length || 257;
-    const activeCount = applications.filter((a) => a.status !== "APPROVED").length || 95;
+    const sortedServices = Array.from(serviceRevMap.entries()).sort(
+      (a, b) => b[1].value - a[1].value,
+    );
+    const palette = ["var(--primary)", "#10B981", "#F59E0B", "#3B82F6", "#8B5CF6", "#64748B"];
+    const topFive = sortedServices.slice(0, 5);
+    const others = sortedServices.slice(5);
 
-    const filingVolume = [
-      { category: "Incorporation", approved: Math.round(approvedCount * 0.35), active: Math.round(activeCount * 0.35) },
-      { category: "GST Reg", approved: Math.round(approvedCount * 0.25), active: Math.round(activeCount * 0.25) },
-      { category: "Trademark", approved: Math.round(approvedCount * 0.15), active: Math.round(activeCount * 0.15) },
-      { category: "Annual ROC", approved: Math.round(approvedCount * 0.15), active: Math.round(activeCount * 0.15) },
-      { category: "FSSAI", approved: Math.round(approvedCount * 0.10), active: Math.round(activeCount * 0.10) },
-    ];
+    const categoryDistribution = topFive.map(([name, stats], idx) => ({
+      name,
+      value: Math.round(stats.value),
+      count: stats.count,
+      percent: grossCollected > 0 ? Math.round((stats.value / grossCollected) * 100) : 0,
+      color: palette[idx % palette.length],
+    }));
 
-    return NextResponse.json({
-      range,
-      kpis: {
-        grossGTV,
-        proFee,
-        govtFee,
-        gstTax,
-        gtvGrowth,
-        profitMargin,
-        totalApplicationsCount: applications.length || 352,
-        approvedCount,
-        activeCount,
+    if (others.length > 0) {
+      const otherVal = others.reduce((s, [, st]) => s + st.value, 0);
+      const otherCnt = others.reduce((s, [, st]) => s + st.count, 0);
+      categoryDistribution.push({
+        name: "Other Services",
+        value: Math.round(otherVal),
+        count: otherCnt,
+        percent: grossCollected > 0 ? Math.round((otherVal / grossCollected) * 100) : 0,
+        color: palette[5],
+      });
+    }
+
+    // Filing Volume by Top Services (Bar)
+    const volMap = new Map<string, { approved: number; active: number }>();
+    for (const app of applications) {
+      const cur = volMap.get(app.serviceTitle) || { approved: 0, active: 0 };
+      if (app.status === "APPROVED") cur.approved += 1;
+      else cur.active += 1;
+      volMap.set(app.serviceTitle, cur);
+    }
+
+    const filingVolume = Array.from(volMap.entries())
+      .sort((a, b) => b[1].approved + b[1].active - (a[1].approved + a[1].active))
+      .slice(0, 6)
+      .map(([title, counts]) => ({
+        category: title.length > 16 ? `${title.slice(0, 15)}…` : title,
+        approved: counts.approved,
+        active: counts.active,
+      }));
+
+    // Coupon & CRM stats
+    const activeCoupons = coupons.filter((c) => c.status === "ACTIVE").length;
+    const totalRedemptions = coupons.reduce((sum, c) => sum + (c.usageCount || 0), 0);
+    const topCoupons = coupons.slice(0, 3).map((c) => ({
+      code: c.code,
+      usageCount: c.usageCount,
+      status: c.status,
+    }));
+
+    const convertedLeads = leads.filter((l) => l.leadStatus === "CONVERTED").length;
+    const newLeads = leads.filter((l) => l.leadStatus === "NEW").length;
+    const leadConversionRate =
+      leads.length > 0 ? Math.round((convertedLeads / leads.length) * 100) : 0;
+
+    return NextResponse.json(
+      {
+        range,
+        kpis: {
+          grossGTV: Math.round(grossCollected),
+          proFee: Math.round(proFeeTaxable),
+          govtFee: Math.round(govtFee),
+          gstTax: Math.round(gstTax),
+          profitMargin,
+          totalApplicationsCount: applications.length,
+          approvedCount,
+          activeCount,
+          completionRate,
+          totalDiscountGiven: Math.round(totalDiscountGiven),
+        },
+        bottlenecks: {
+          underReview: stageCounts.UNDER_REVIEW,
+          openQueries,
+          defectiveDocs,
+        },
+        pipelineStages: stageCounts,
+        revenueTrend,
+        categoryDistribution,
+        filingVolume,
+        couponStats: {
+          activeCoupons,
+          totalRedemptions,
+          totalDiscountGiven: Math.round(totalDiscountGiven),
+          topCoupons,
+        },
+        crmStats: {
+          totalLeads: leads.length,
+          newLeads,
+          convertedLeads,
+          leadConversionRate,
+        },
+        ledgerRows,
       },
-      revenueTrend,
-      categoryDistribution,
-      filingVolume,
-    });
-  } catch (error: any) {
-    console.error("Admin Analytics API error:", error);
-    return NextResponse.json({ error: "Failed to fetch analytics metrics" }, { status: 500 });
+      { status: 200 },
+    );
+  } catch (error) {
+    return handleApiError(error, "Failed to generate analytics report.");
   }
 }

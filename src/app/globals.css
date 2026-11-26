@@ -11,10 +11,11 @@
 
   /* 100% Unified Corporate Brand Primary Color System */
   --primary: #207574;
-  --primary-hover: #207574;
-  --primary-light: #ffffff;
-  --primary-border: #0a2747;
+  --primary-hover: #175a59;
+  --primary-light: #eef8f7;
+  --primary-border: #9ec5c4;
   --secondary: #fbbf24;
+  --secondary-hover: #f59e0b;
 }
 
 @theme {
@@ -44,6 +45,15 @@ body {
   background-image: url('/images/home/hero-section/hero-grid-gradient-img.png');
 }
 
+@keyframes logo-marquee {
+  0% {
+    transform: translateX(0);
+  }
+  100% {
+    transform: translateX(-50%);
+  }
+}
+
 /* Prevent layout-property animation (height) on global toaster & toast items */
 [data-sonner-toast],
 [data-sonner-toaster],
@@ -53,4 +63,40 @@ body {
 :where([data-sonner-toaster]) {
   transition: transform 400ms cubic-bezier(0.16, 1, 0.3, 1), opacity 400ms, box-shadow 200ms !important;
   transition-property: transform, opacity, box-shadow !important;
+}
+
+/* Prevent nested card-in-card styling on Sonner toast container */
+[data-sonner-toast] {
+  background: transparent !important;
+  border: none !important;
+  box-shadow: none !important;
+  padding: 0 !important;
+}
+
+/* Modern sleek custom scrollbar for drawers, modals, tables, and lists */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: rgba(148, 163, 184, 0.35);
+  border-radius: 9999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(100, 116, 139, 0.6);
+}
+
+/* Utility to hide scrollbars while maintaining scrollability */
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
 }

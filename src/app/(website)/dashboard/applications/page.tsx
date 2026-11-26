@@ -2,7 +2,8 @@
 
 import React, { useState, useEffect } from "react";
 import Link from "next/link";
-import { ClipboardList } from "lucide-react";
+import { ClipboardList, FileText } from "lucide-react";
+import { downloadFile } from "@/utils/download";
 import Button from "@/components/common/Button";
 import Badge from "@/components/ui/Badge/Badge";
 import {
@@ -43,9 +44,14 @@ export default function ApplicationsPage() {
   return (
     <div className="animate-in fade-in duration-300">
       <Card enableHover>
-        <CardHeader className="pb-3 border-b border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <CardHeader className="pb-4 border-b border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div>
-            <CardTitle className="mb-2">All Corporate Filings</CardTitle>
+            <CardTitle className="text-xl font-extrabold text-slate-900 tracking-tight">
+              All Corporate Filings
+            </CardTitle>
+            <p className="text-xs text-slate-500 mt-1">
+              Track status, compliance officer reviews, and legal filings for your business entities.
+            </p>
           </div>
           <div className="flex flex-col sm:flex-row sm:items-center gap-3">
             <TablePaginationToolbar
@@ -56,8 +62,8 @@ export default function ApplicationsPage() {
               onPageSizeChange={setPageSize}
               onPageChange={setPageIndex}
             />
-            <Link href="/dashboard/applications/new">
-              <Button variant="outline" size="sm">
+            <Link href="/services">
+              <Button variant="outline" size="sm" className="min-h-[44px] sm:min-h-9 touch-manipulation cursor-pointer">
                 <ClipboardList size={16} className="mr-2" />
                 New Filing
               </Button>
@@ -98,11 +104,28 @@ export default function ApplicationsPage() {
                     >
                       {c.query ? "QUERY PENDING" : c.status.replace("_", " ")}
                     </Badge>
-                    <Link href={`/applications/${c.serviceSlug}`}>
+                    {c.status !== "PAYMENT_PENDING" && (
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        onClick={() =>
+                          downloadFile(
+                            `/api/invoices/${encodeURIComponent(c.id)}`,
+                            `Invoice-${c.id}.pdf`,
+                          )
+                        }
+                        leftIcon={<FileText size={13} />}
+                        className="text-xs font-semibold min-h-[44px] sm:min-h-9 touch-manipulation cursor-pointer"
+                      >
+                        Invoice
+                      </Button>
+                    )}
+                    <Link href={`/applications/${c.serviceSlug}?id=${encodeURIComponent(c.id)}`}>
                       <Button
                         variant="outline"
                         size="sm"
-                        className="text-xs font-semibold"
+                        className="text-xs font-semibold min-h-[44px] sm:min-h-9 touch-manipulation cursor-pointer"
                       >
                         Manage Filing
                       </Button>
@@ -117,15 +140,25 @@ export default function ApplicationsPage() {
               />
             </div>
           ) : (
-            <div className="text-center py-20 text-slate-500">
-              <ClipboardList className="mx-auto h-12 w-12 text-slate-300 mb-3" />
-              <h4 className="font-semibold text-slate-800 text-sm">
-                No Filings Active
-              </h4>
-              <p className="text-xs text-slate-400 mt-1 max-w-xs mx-auto">
-                You {"haven't"} initiated any compliance filings yet. Open the
-                compliance services list to get started.
-              </p>
+            <div className="text-center py-20 text-slate-500 space-y-3">
+              <ClipboardList className="mx-auto h-12 w-12 text-slate-300" />
+              <div>
+                <h4 className="font-semibold text-slate-800 text-sm">
+                  No Filings Active
+                </h4>
+                <p className="text-xs text-slate-400 mt-1 max-w-xs mx-auto">
+                  You {"haven't"} initiated any compliance filings yet. Open the
+                  compliance services catalog to get started.
+                </p>
+              </div>
+              <div className="pt-2">
+                <Link href="/services">
+                  <Button variant="primary" size="sm" className="min-h-[44px] sm:min-h-9 touch-manipulation cursor-pointer">
+                    <ClipboardList size={16} className="mr-2" />
+                    Browse Compliance Catalog
+                  </Button>
+                </Link>
+              </div>
             </div>
           )}
         </CardContent>
